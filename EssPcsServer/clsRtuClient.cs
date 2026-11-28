@@ -106,9 +106,10 @@ namespace EssPcsServer
 
         public Int32 m_nMsgImageIndex = -1;
 
-        public List<clsStatusEventInfo> m_statusEventList = new List<clsStatusEventInfo>();
+        //  RTU 스레드가 넣고 화면 스레드가 꺼내므로 스레드 안전 큐를 쓴다(List 는 동시 접근 시 깨져 이벤트 처리가 멈췄다).
+        public System.Collections.Concurrent.ConcurrentQueue<clsStatusEventInfo> m_statusEventList = new System.Collections.Concurrent.ConcurrentQueue<clsStatusEventInfo>();
         public List<clsEssPcsTrendInfo> m_trendInfoList = new List<clsEssPcsTrendInfo>();
-        public List<clsStatus> m_statusList = new List<clsStatus>();
+        public System.Collections.Concurrent.ConcurrentQueue<clsStatus> m_statusList = new System.Collections.Concurrent.ConcurrentQueue<clsStatus>();
         public bool m_bReqStopSocket = false;
         public Int32 m_nConnectStep = 0;
         public Int32 m_nDisConnectStep = 0;
@@ -305,7 +306,7 @@ namespace EssPcsServer
 
         void makeStatus(string strMsg, bool bLog)
         {
-            m_statusList.Add(new clsStatus(strMsg, bLog));
+            m_statusList.Enqueue(new clsStatus(strMsg, bLog));
 
             resetTrendStopWatch();
         }

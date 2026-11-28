@@ -76,6 +76,9 @@ namespace EssPcsServer
 
         clsGatewayServer[] m_clsGateway = new clsGatewayServer[32];
 
+        //  한 주기에 처리할 상태 이벤트 최대 개수(밀린 이벤트가 화면 스레드를 오래 잡지 않게)
+        private const int STATUS_EVENTS_PER_TICK = 50;
+
         void processStatusEventList()
         {
             String strMsg;
@@ -106,29 +109,46 @@ namespace EssPcsServer
                 {
                     if (m_rtuClient[i] != null)
                     {
-                        if (m_rtuClient[i].m_statusEventList.Count > 0)
-                        {
-                            clsStatusEventInfo evt = m_rtuClient[i].m_statusEventList[0];
+                        //  이벤트를 먼저 큐에서 꺼낸 뒤 처리한다. 처리 중 예외가 나도 그 이벤트만 버려지고 다음 이벤트는 계속 처리된다.
+                        clsStatusEventInfo evt;
+                        int nEvents = 0;
 
-                            processStatusEventInfo(evt.nDevice, evt.nEvent);
-                            m_rtuClient[i].m_statusEventList.RemoveAt(0);
-                        }
-
-                        if (m_rtuClient[i].m_statusList.Count > 0)
+                        while ((nEvents < STATUS_EVENTS_PER_TICK) && m_rtuClient[i].m_statusEventList.TryDequeue(out evt))
                         {
-                            foreach (clsStatus statusInfo in m_rtuClient[i].m_statusList)
+                            nEvents++;
+
+                            if (evt == null)
                             {
-                                displayTcpClientLog(i, statusInfo.m_dtMsg, statusInfo.m_strMsg);
-
-                                if (statusInfo.m_bMsgLog)
-                                {
-                                    strMsg = String.Format(" {0} > {1}", g_clsSqlServer.m_clsSettingInfo[i].strDevice, statusInfo.m_strMsg);
-                                    m_SystemLogList.Add(new clsSystemLog(i, strMsg, statusInfo.m_dtMsg));
-                                    statusInfo.m_bMsgLog = false;
-                                }
+                                continue;
                             }
 
-                            m_rtuClient[i].m_statusList.Clear();
+                            try
+                            {
+                                processStatusEventInfo(evt.nDevice, evt.nEvent);
+                            }
+                            catch (Exception ex)
+                            {
+                                clsLog.addExceptionLog("processStatusEventInfo: " + ex.Message);
+                            }
+                        }
+
+                        clsStatus statusInfo;
+
+                        while (m_rtuClient[i].m_statusList.TryDequeue(out statusInfo))
+                        {
+                            if (statusInfo == null)
+                            {
+                                continue;
+                            }
+
+                            displayTcpClientLog(i, statusInfo.m_dtMsg, statusInfo.m_strMsg);
+
+                            if (statusInfo.m_bMsgLog)
+                            {
+                                strMsg = String.Format(" {0} > {1}", g_clsSqlServer.m_clsSettingInfo[i].strDevice, statusInfo.m_strMsg);
+                                m_SystemLogList.Add(new clsSystemLog(i, strMsg, statusInfo.m_dtMsg));
+                                statusInfo.m_bMsgLog = false;
+                            }
                         }
 
                         if (m_rtuClient[i].m_nMsgImageIndex != -1)
@@ -218,11 +238,11 @@ namespace EssPcsServer
                         {
                             if (m_WaveInfoList[0].m_nFileType == 0)
                             {
-                                m_rtuClient[nIndex].m_statusList.Add(new clsStatus("순시 파형 정보 저장", false, m_WaveInfoList[0].m_dtEvent));
+                                m_rtuClient[nIndex].m_statusList.Enqueue(new clsStatus("순시 파형 정보 저장", false, m_WaveInfoList[0].m_dtEvent));
                             }
                             else
                             {
-                                m_rtuClient[nIndex].m_statusList.Add(new clsStatus("페이저 파형 정보 저장", false, m_WaveInfoList[0].m_dtEvent));
+                                m_rtuClient[nIndex].m_statusList.Enqueue(new clsStatus("페이저 파형 정보 저장", false, m_WaveInfoList[0].m_dtEvent));
                             }
                         }
 
@@ -1264,7 +1284,7 @@ namespace EssPcsServer
 
                 if (m_rtuClient[nDevice] != null)
                 {
-                    m_rtuClient[nDevice].m_statusList.Add(new clsStatus(strPage, false));
+                    m_rtuClient[nDevice].m_statusList.Enqueue(new clsStatus(strPage, false));
                     m_rtuClient[nDevice].m_nMsgImageIndex = nImageIndex;
                 }
             }
@@ -2020,7 +2040,13 @@ namespace EssPcsServer
                     {
                         clsEssBmsInfo bmsInfo = m_EssBmsServiceProxy.GetBmsInfo(0);
                         m_rtuClient[0].m_TrendInfo.fBatSoc = bmsInfo.fSoc;
-                        markBmsSocUpdated();
+
+                        //  BMS 서버가 살아 있어도 BMS 장치 응답이 끊기면 dtTime 이 멈춘다. 새로 읽은 값일 때만 SoC 갱신으로 본다.
+                        if (bmsInfo.dtTime != m_dtLastBmsInfoTime)
+                        {
+                            m_dtLastBmsInfoTime = bmsInfo.dtTime;
+                            markBmsSocUpdated();
+                        }
                     }
                 }
             });

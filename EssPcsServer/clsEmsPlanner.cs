@@ -59,10 +59,24 @@ namespace EssPcsServer
             return Array.IndexOf(PvResourceIds, strResourceId);
         }
 
-        /// <summary>전체 구간(startTime~endTime) 안인지. 버전 1 의 기존 판정과 같다(양 끝 포함).</summary>
+        /// <summary>
+        /// 전체 구간(startTime~endTime) 안인지.
+        /// 버전 1 은 기존 판정대로 양 끝을 포함한다.
+        /// 버전 2 는 segments 와 같이 끝을 포함하지 않는다(끝 분에 구간 없이 ESS 를 잡아 1분 정지하던 문제).
+        /// </summary>
         public static bool InWindow(clsScenarioCommandBase cmd, DateTime now)
         {
-            return (cmd != null) && (now >= cmd.StartTime) && (now <= cmd.EndTime);
+            if (cmd == null)
+            {
+                return false;
+            }
+
+            if (cmd.IsVersion2)
+            {
+                return (now >= cmd.StartTime) && (now < cmd.EndTime);
+            }
+
+            return (now >= cmd.StartTime) && (now <= cmd.EndTime);
         }
 
         /// <summary>버전 2 에서 지금 적용할 구간. 없으면 null.</summary>

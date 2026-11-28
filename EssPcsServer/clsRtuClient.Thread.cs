@@ -357,7 +357,7 @@ namespace EssPcsServer
                                         m_nMode = clsConstant.CDFR_MODE_NONE;
                                         m_nComErrorCount++;
                                         m_nErrorCount = 0;
-                                        m_statusEventList.Add(new clsStatusEventInfo(m_nIndex, clsConstant.PCS_TCP_COM_ERROR));
+                                        m_statusEventList.Enqueue(new clsStatusEventInfo(m_nIndex, clsConstant.PCS_TCP_COM_ERROR));
                                         makeStatus("장치 통신 대기 시간 초과", true);
 
                                         m_socketClient.Disconnect(false);
@@ -658,7 +658,7 @@ namespace EssPcsServer
                                         tcpClientUpdateEventInfo(clsConstant.PCS_TREND_DATA);
                                         strMsg = String.Format("ESS-PCS 실시간 상태 정보 데이터 수신 [장치 시각: {0}]", m_TrendInfo.dtTime);
                                         makeStatus(strMsg, false);
-                                        m_statusEventList.Add(new clsStatusEventInfo(m_nIndex, clsConstant.PCS_TREND_DATA));
+                                        m_statusEventList.Enqueue(new clsStatusEventInfo(m_nIndex, clsConstant.PCS_TREND_DATA));
                                     }
 
                                     resetTrendStopWatch();

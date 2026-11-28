@@ -46,7 +46,7 @@ namespace EssPcsServer
                     {
                         if ((m_rtuClient[0] != null) && m_bServerRun)
                         {
-                            EnqueueWcf(() => { if (m_EssPcsServiceProxy != null) m_EssPcsServiceProxy.setInvRun(0, true); });
+                            requestInvRunStop(true);
                         }
                     }
                     //  인버터 동작 상태
@@ -93,7 +93,7 @@ namespace EssPcsServer
                     {
                         if ((m_rtuClient[0] != null) && m_bServerRun)
                         {
-                            EnqueueWcf(() => { if (m_EssPcsServiceProxy != null) m_EssPcsServiceProxy.setInvRun(0, true); });
+                            requestInvRunStop(true);
                         }
                     }
                     //  인버터 동작
@@ -160,7 +160,7 @@ namespace EssPcsServer
                 {
                     if (m_rtuClient[0] != null)
                     {
-                        EnqueueWcf(() => { if (m_EssPcsServiceProxy != null) m_EssPcsServiceProxy.setInvStop(0, true); });
+                        requestInvRunStop(false);
                     }
                 }
             }
@@ -176,6 +176,39 @@ namespace EssPcsServer
 
         //  SoC 가 이 시간(초) 넘게 갱신되지 않으면 버전 2 ESS 시나리오는 정지한다.
         private const int BMS_SOC_TIMEOUT_SEC = 10;
+
+        /// <summary>마지막으로 받은 BMS 정보의 시각. 값이 바뀔 때만 SoC 를 새 값으로 본다.</summary>
+        private DateTime m_dtLastBmsInfoTime = DateTime.MinValue;
+
+        /// <summary>EMS 가 같은 운전·정지 요청을 다시 보내기까지 기다리는 시간(초). PCS 상태가 다음 폴링에 반영되기 전 중복 전송을 막는다.</summary>
+        private const int RUN_STOP_RETRY_SEC = 5;
+
+        private int m_nLastRunStopReq = 0;
+        private DateTime m_dtLastRunStopReq = DateTime.MinValue;
+
+        /// <summary>EMS 의 PCS 운전(true)·정지(false) 요청. 같은 요청은 RUN_STOP_RETRY_SEC 안에 다시 보내지 않는다.</summary>
+        private void requestInvRunStop(bool bRun)
+        {
+            int nReq = bRun ? 1 : 2;
+            DateTime dtNow = DateTime.Now;
+
+            if ((nReq == m_nLastRunStopReq) && ((dtNow - m_dtLastRunStopReq).TotalSeconds < RUN_STOP_RETRY_SEC))
+            {
+                return;
+            }
+
+            m_nLastRunStopReq = nReq;
+            m_dtLastRunStopReq = dtNow;
+
+            if (bRun)
+            {
+                EnqueueWcf(() => { if (m_EssPcsServiceProxy != null) m_EssPcsServiceProxy.setInvRun(0, true); });
+            }
+            else
+            {
+                EnqueueWcf(() => { if (m_EssPcsServiceProxy != null) m_EssPcsServiceProxy.setInvStop(0, true); });
+            }
+        }
 
         //  마지막으로 기록한 ESS 판단 문구(같은 판단을 매초 로그에 남기지 않기 위함)
         private string m_strLastEssDecision = "";
@@ -293,7 +326,7 @@ namespace EssPcsServer
                 {
                     if ((m_rtuClient[0] != null) && m_bServerRun)
                     {
-                        EnqueueWcf(() => { if (m_EssPcsServiceProxy != null) m_EssPcsServiceProxy.setInvRun(0, true); });
+                        requestInvRunStop(true);
                     }
                 }
                 else
@@ -334,7 +367,7 @@ namespace EssPcsServer
                 {
                     if (m_rtuClient[0] != null)
                     {
-                        EnqueueWcf(() => { if (m_EssPcsServiceProxy != null) m_EssPcsServiceProxy.setInvStop(0, true); });
+                        requestInvRunStop(false);
                     }
                 }
             }
@@ -404,7 +437,7 @@ namespace EssPcsServer
                     {
                         if ((m_rtuClient[0] != null) && m_bServerRun)
                         {
-                            EnqueueWcf(() => { if (m_EssPcsServiceProxy != null) m_EssPcsServiceProxy.setInvRun(0, true); });
+                            requestInvRunStop(true);
                         }
                     }
                     //  인버터 동작 상태
@@ -442,7 +475,7 @@ namespace EssPcsServer
                     {
                         if ((m_rtuClient[0] != null) && m_bServerRun)
                         {
-                            EnqueueWcf(() => { if (m_EssPcsServiceProxy != null) m_EssPcsServiceProxy.setInvRun(0, true); });
+                            requestInvRunStop(true);
                         }
                     }
                     //  인버터 동작
@@ -509,7 +542,7 @@ namespace EssPcsServer
                 {
                     if (m_rtuClient[0] != null)
                     {
-                        EnqueueWcf(() => { if (m_EssPcsServiceProxy != null) m_EssPcsServiceProxy.setInvStop(0, true); });
+                        requestInvRunStop(false);
                     }
                 }
             }
@@ -576,7 +609,7 @@ namespace EssPcsServer
                     {
                         if ((m_rtuClient[0] != null) && m_bServerRun)
                         {
-                            EnqueueWcf(() => { if (m_EssPcsServiceProxy != null) m_EssPcsServiceProxy.setInvRun(0, true); });
+                            requestInvRunStop(true);
                         }
                     }
                     //  인버터 동작 상태
@@ -635,7 +668,7 @@ namespace EssPcsServer
                     {
                         if ((m_rtuClient[0] != null) && m_bServerRun)
                         {
-                            EnqueueWcf(() => { if (m_EssPcsServiceProxy != null) m_EssPcsServiceProxy.setInvRun(0, true); });
+                            requestInvRunStop(true);
                         }
                     }
                     //  인버터 동작
@@ -706,7 +739,7 @@ namespace EssPcsServer
                 {
                     if (m_rtuClient[0] != null)
                     {
-                        EnqueueWcf(() => { if (m_EssPcsServiceProxy != null) m_EssPcsServiceProxy.setInvStop(0, true); });
+                        requestInvRunStop(false);
                     }
                 }
             }
