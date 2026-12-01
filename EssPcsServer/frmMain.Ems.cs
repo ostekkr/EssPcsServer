@@ -10,7 +10,7 @@ namespace EssPcsServer
     {
         private void runEms_FrequencySupport(clsEssFrequencySupportCommand freqSupport)
         {
-            DateTime dtNow = DateTime.Now;
+            DateTime dtNow = clsClock.Now();
             Int32 nControlPeriod = Int32.Parse(numEssControlPeriod.Text) * 1000;
             Int32 nEssPcsPower = Int32.Parse(numEssPcsPower.Text);
             Int32 nStatus = 0;
@@ -168,8 +168,14 @@ namespace EssPcsServer
             setEssControlInfo();
         }
 
-        //  시나리오가 출력 제한을 걸어 둔 PV (PV-001 ~ PV-003)
-        private readonly bool[] m_bPvLimitedByScenario = { false, false, false };
+        //  S1·S4 가 각각 출력 제한을 걸어 둔 PV 와 마지막으로 보낸 상한 (PV-001 ~ PV-003)
+        private readonly bool[] m_bPvLimitedS1 = { false, false, false };
+        private readonly float[] m_fPvSentS1 = { 0, 0, 0 };
+        private readonly bool[] m_bPvLimitedS4 = { false, false, false };
+        private readonly float[] m_fPvSentS4 = { 0, 0, 0 };
+
+        /// <summary>시나리오 PV 상한 해제 때 보내는 값(kW).</summary>
+        private const float PV_RELEASE_KW = 3f;
 
         //  BMS SoC 를 마지막으로 받은 시각(Ticks). EnqueueWcf 스레드에서 쓰므로 Interlocked 로 다룬다.
         private long m_lBmsSocTicks = 0;
@@ -190,7 +196,7 @@ namespace EssPcsServer
         private void requestInvRunStop(bool bRun)
         {
             int nReq = bRun ? 1 : 2;
-            DateTime dtNow = DateTime.Now;
+            DateTime dtNow = DateTime.Now;   //  통신 재시도 간격은 실제 시간
 
             if ((nReq == m_nLastRunStopReq) && ((dtNow - m_dtLastRunStopReq).TotalSeconds < RUN_STOP_RETRY_SEC))
             {
@@ -215,29 +221,29 @@ namespace EssPcsServer
 
         private void markBmsSocUpdated()
         {
-            System.Threading.Interlocked.Exchange(ref m_lBmsSocTicks, clsClock.Now().Ticks);
+            //  SoC 유효 시간은 실제 경과 시간으로 본다(시뮬레이션 시계 배속과 무관).
+            System.Threading.Interlocked.Exchange(ref m_lBmsSocTicks, DateTime.Now.Ticks);
         }
 
         private bool isBmsSocValid()
         {
             long lTicks = System.Threading.Interlocked.Read(ref m_lBmsSocTicks);
 
-            return (lTicks > 0) && ((clsClock.Now() - new DateTime(lTicks)).TotalSeconds <= BMS_SOC_TIMEOUT_SEC);
+            return (lTicks > 0) && ((DateTime.Now - new DateTime(lTicks)).TotalSeconds <= BMS_SOC_TIMEOUT_SEC);
         }
 
         /// <summary>
         /// PV 출력제한 시나리오의 PV 별 상한을 적용한다(버전 1·2 공통, ESS 운영 선택과 무관).
-        /// 상한이 없어진 PV 는 제한을 해제한다: pvReleaseOutput 이 0 이상이면 그 값을 한 번 보내고,
-        /// 아니면 주기 전송만 멈춘다(RTU 의 해제 방법이 정해지면 설정으로 바꾼다).
+        /// 상한이 없어진 PV 는 제한을 해제한다: 3kW(PV_RELEASE_KW)를 한 번 보낸다.
         /// </summary>
-        private void applyPvLimits(float?[] limits)
+        private void applyPvLimits(float?[] limits, bool[] bLimited, float[] fSent)
         {
             if (m_UdpClient == null)
             {
                 return;
             }
 
-            for (int i = 0; i < m_bPvLimitedByScenario.Length; i++)
+            for (int i = 0; i < bLimited.Length; i++)
             {
                 int nId = i + 1;
 
@@ -245,32 +251,48 @@ namespace EssPcsServer
                 {
                     float fLimit = limits[i].Value;
 
-                    if (!m_bPvLimitedByScenario[i] || !clsEmsPlanner.SameKw(m_UdpClient.m_nPcsOut[i], fLimit))
+                    if (!bLimited[i] || !clsEmsPlanner.SameKw(fSent[i], fLimit))
                     {
+                        //  상한을 올릴 때는 출력이 이전 상한에 눌려 있어 125% 조건으로는 영영 보내지 않으므로 바로 보낸다([출력값 전송]과 같음)
+                        bool bRaise = bLimited[i] && (fLimit > fSent[i]);
+
+                        fSent[i] = fLimit;
                         m_UdpClient.m_nPcsOut[i] = fLimit;
-                        m_UdpClient.sendPcsOutNow(nId, false);
-                        clsLog.addSystemLog(string.Format("시나리오 PV 출력 제한 : {0} {1:0.0}kW", clsEmsPlanner.PvResourceIds[i], fLimit));
+
+                        //  태양광 출력이 제한값의 70% 이상 125% 이내면(인버터 출력 오차) 지금은 보내지 않고, 주기마다 비교한다(125% 초과는 설정 주기, 70% 미만·0 은 1분마다 보낸다).
+                        //  (보고가 끊겨 출력을 모르면 보낸다)
+                        float? fInvOut = m_UdpClient.getInvOut(nId);
+
+                        if (bRaise)
+                        {
+                            m_UdpClient.setPcsSendIfOver(nId, true);
+                            m_UdpClient.sendPcsOutNow(nId, false);
+                            clsLog.addSystemLog(clsSimClock.LogTag() + string.Format("시나리오 PV 출력 제한 : {0} {1:0.0}kW (상한 올림, 바로 전송)", clsEmsPlanner.PvResourceIds[i], fLimit));
+                        }
+                        else if (m_UdpClient.sendPcsOutNowIfOver(nId))
+                        {
+                            clsLog.addSystemLog(clsSimClock.LogTag() + string.Format("시나리오 PV 출력 제한 : {0} {1:0.0}kW", clsEmsPlanner.PvResourceIds[i], fLimit));
+                        }
+                        else
+                        {
+                            clsLog.addSystemLog(clsSimClock.LogTag() + string.Format("시나리오 PV 출력 제한 : {0} {1:0.0}kW (현재 출력 {2:0.0}kW, 상한의 70~125%라 전송 보류)", clsEmsPlanner.PvResourceIds[i], fLimit, fInvOut.HasValue ? fInvOut.Value : 0));
+                        }
                     }
 
-                    m_bPvLimitedByScenario[i] = true;
+                    bLimited[i] = true;
                 }
-                else if (m_bPvLimitedByScenario[i])
+                else if (bLimited[i])
                 {
-                    m_bPvLimitedByScenario[i] = false;
+                    bLimited[i] = false;
 
-                    float fRelease = Properties.Settings.Default.pvReleaseOutput;
+                    //  상한 해제는 PV_RELEASE_KW(3kW)를 한 번 보낸다
+                    float fRelease = PV_RELEASE_KW;
 
-                    if (fRelease >= 0)
-                    {
-                        m_UdpClient.m_nPcsOut[i] = fRelease;
-                        m_UdpClient.sendPcsOutNow(nId, true);
-                        clsLog.addSystemLog(string.Format("시나리오 PV 출력 제한 해제 : {0} ({1:0.0}kW 전송)", clsEmsPlanner.PvResourceIds[i], fRelease));
-                    }
-                    else
-                    {
-                        m_UdpClient.stopPcsTimer(nId);
-                        clsLog.addSystemLog(string.Format("시나리오 PV 출력 제한 해제 : {0} (주기 전송 중지)", clsEmsPlanner.PvResourceIds[i]));
-                    }
+                    fSent[i] = fRelease;
+                    m_UdpClient.m_nPcsOut[i] = fRelease;
+                    m_UdpClient.setPcsSendIfOver(nId, false);
+                    m_UdpClient.sendPcsOutNow(nId, true);
+                    clsLog.addSystemLog(clsSimClock.LogTag() + string.Format("시나리오 PV 출력 제한 해제 : {0} ({1:0.0}kW 전송)", clsEmsPlanner.PvResourceIds[i], fRelease));
                 }
             }
         }
@@ -281,7 +303,7 @@ namespace EssPcsServer
             string strPvId = null;
 
             if (cmd is clsPvEssControlCommand) strPvId = ((clsPvEssControlCommand)cmd).PvResourceId;
-            if (cmd is clsEssLoadReductionCommand) strPvId = ((clsEssLoadReductionCommand)cmd).PvResourceId;
+            if (cmd is clsEssFrequencySupportCommand) strPvId = ((clsEssFrequencySupportCommand)cmd).PvResourceId;
 
             float fPvGen = 0;
             int nPv = clsEmsPlanner.PvIndex(strPvId);
@@ -295,8 +317,8 @@ namespace EssPcsServer
                 clsEmsPlanner.ActiveSegment(cmd, dtNow),
                 m_rtuClient[0].m_TrendInfo.fBatSoc,
                 isBmsSocValid(),
-                Single.Parse(numEssChargeSocLimit.Text),
-                Single.Parse(numEssDischargeSocLimit.Text),
+                cmd.ChargeSocLimit ?? Single.Parse(numEssChargeSocLimit.Text),         //  시나리오 SoC 기준이 있으면 우선
+                cmd.DischargeSocLimit ?? Single.Parse(numEssDischargeSocLimit.Text),
                 Single.Parse(numEssPcsPower.Text),
                 fPvGen);
 
@@ -305,7 +327,7 @@ namespace EssPcsServer
             if (strDecision != m_strLastEssDecision)
             {
                 m_strLastEssDecision = strDecision;
-                clsLog.addSystemLog("EMS 판단 : " + strDecision);
+                clsLog.addSystemLog(clsSimClock.LogTag() + "EMS 판단 : " + strDecision);
             }
 
             applyEssDecision(d);
@@ -377,7 +399,7 @@ namespace EssPcsServer
 
         private void runEms_PvEssControl(clsPvEssControlCommand pvEssControl)
         {
-            DateTime dtNow = DateTime.Now;
+            DateTime dtNow = clsClock.Now();
             int nControlPeriod = Int32.Parse(numEssControlPeriod.Text) * 1000;
             Int32 nEssPcsPower = Int32.Parse(numEssPcsPower.Text);
             Int32 nStatus = 0;
@@ -552,7 +574,7 @@ namespace EssPcsServer
 
         private void runEms_General()
         {
-            DateTime dtNow = DateTime.Now;
+            DateTime dtNow = clsClock.Now();
             Int32 nChargeStart = Int32.Parse(numEssChargeStartTimeHour.Text) * 60 + Int32.Parse(numEssChargeStartTimeMin.Text);
             Int32 nChargeEnd = Int32.Parse(numEssChargeEndTimeHour.Text) * 60 + Int32.Parse(numEssChargeEndTimeMin.Text);
             Int32 nDischargeStart = Int32.Parse(numEssDischargeStartTimeHour.Text) * 60 + Int32.Parse(numEssDischargeStartTimeMin.Text);

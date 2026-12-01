@@ -953,6 +953,11 @@
             // 
             this.numPcsPeriod1.Label = "제어 주기 [초]";
             this.numPcsPeriod1.LabelWidth = 90;
+            this.numPcsPeriod1.Maximum = new decimal(new int[] {
+            9999,
+            0,
+            0,
+            0});
             this.numPcsPeriod1.Name = "numPcsPeriod1";
             this.numPcsPeriod1.TabIndex = 46;
             this.numPcsPeriod1.TextAlign = System.Windows.Forms.HorizontalAlignment.Center;
@@ -1020,6 +1025,11 @@
             // 
             this.numPcsPeriod2.Label = "제어 주기 [초]";
             this.numPcsPeriod2.LabelWidth = 90;
+            this.numPcsPeriod2.Maximum = new decimal(new int[] {
+            9999,
+            0,
+            0,
+            0});
             this.numPcsPeriod2.Name = "numPcsPeriod2";
             this.numPcsPeriod2.TabIndex = 47;
             this.numPcsPeriod2.TextAlign = System.Windows.Forms.HorizontalAlignment.Center;
@@ -1087,6 +1097,11 @@
             // 
             this.numPcsPeriod3.Label = "제어 주기 [초]";
             this.numPcsPeriod3.LabelWidth = 90;
+            this.numPcsPeriod3.Maximum = new decimal(new int[] {
+            9999,
+            0,
+            0,
+            0});
             this.numPcsPeriod3.Name = "numPcsPeriod3";
             this.numPcsPeriod3.TabIndex = 48;
             this.numPcsPeriod3.TextAlign = System.Windows.Forms.HorizontalAlignment.Center;
@@ -1540,7 +1555,7 @@
             this.splitContainerControl1.Panel2.Controls.Add(this.label2);
             this.splitContainerControl1.Panel2.Text = "Panel2";
             this.splitContainerControl1.Size = new System.Drawing.Size(1253, 625);
-            this.splitContainerControl1.SplitterPosition = 360;
+            this.splitContainerControl1.SplitterPosition = 480;
             this.splitContainerControl1.TabIndex = 3;
             // 
             // commandPropertyGridControl
@@ -1550,6 +1565,8 @@
             this.commandPropertyGridControl.Location = new System.Drawing.Point(0, 25);
             this.commandPropertyGridControl.Name = "commandPropertyGridControl";
             this.commandPropertyGridControl.OptionsView.AllowReadOnlyRowAppearance = DevExpress.Utils.DefaultBoolean.True;
+            this.commandPropertyGridControl.RecordWidth = 100;
+            this.commandPropertyGridControl.RowHeaderWidth = 150;
             this.commandPropertyGridControl.Size = new System.Drawing.Size(360, 600);
             this.commandPropertyGridControl.TabIndex = 0;
             // 

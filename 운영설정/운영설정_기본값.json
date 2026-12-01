@@ -1,0 +1,20 @@
+{
+  "chargeStartHour": 9,
+  "chargeStartMin": 15,
+  "chargeEndHour": 15,
+  "chargeEndMin": 59,
+  "chargeSocLimit": 80.0,
+  "chargeOutputLimit": 1.0,
+  "dischargeStartHour": 16,
+  "dischargeStartMin": 17,
+  "dischargeEndHour": 17,
+  "dischargeEndMin": 59,
+  "dischargeSocLimit": 40.0,
+  "dischargeOutputLimit": 3.0,
+  "genUse": false,
+  "pvGenZero": false,
+  "genOutPower": 0.0,
+  "genOutPercent": 0.0,
+  "controlPeriod": 1,
+  "pcsPower": 3
+}

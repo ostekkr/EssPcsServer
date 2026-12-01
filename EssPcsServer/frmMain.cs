@@ -542,6 +542,11 @@ namespace EssPcsServer
         public frmMain()
         {
             InitializeComponent();
+            initSimClock();
+            initOperationModeIcons();
+            initTaskbarIcon();
+            initScenarioClearButton();
+            initOperationFileButtons();
 
             frmService frm = new frmService();
 
@@ -1925,7 +1930,8 @@ namespace EssPcsServer
                 }
             }
 
-            if (m_rtuClient[0] != null)
+            //  장치가 0대인 기동에서도 예외가 나지 않게 개수부터 본다
+            if (m_rtuClient.Count > 0 && m_rtuClient[0] != null)
             {
                 String strFault = "";
                 bool bStop = false;
@@ -2053,7 +2059,15 @@ namespace EssPcsServer
 
             if (m_bIsEmsRun && m_bServerRun)
             {
-                runEms();
+                //  EMS 예외가 1초 타이머를 끊지 않게 하고, 원인을 예외 로그에 남긴다
+                try
+                {
+                    runEms();
+                }
+                catch (Exception ex)
+                {
+                    logTimerException("runEms", ex);
+                }
             }
         }
 
@@ -2355,6 +2369,7 @@ namespace EssPcsServer
                 m_UdpClient.m_nPcsId[0] = Int32.Parse(txtPcsId1.Text);
                 m_UdpClient.m_nPcsPeriod[0] = (Int32)numPcsPeriod1.Value;
 
+                m_UdpClient.setPcsSendIfOver(1, true);
                 m_UdpClient.runPcsTimer(1);
             }
             else if ((C1.Win.Ribbon.RibbonButton)sender == btnPcsSet2)
@@ -2363,6 +2378,7 @@ namespace EssPcsServer
                 m_UdpClient.m_nPcsId[1] = Int32.Parse(txtPcsId2.Text);
                 m_UdpClient.m_nPcsPeriod[1] = (Int32)numPcsPeriod2.Value;
 
+                m_UdpClient.setPcsSendIfOver(2, true);
                 m_UdpClient.runPcsTimer(2);
             }
             else if ((C1.Win.Ribbon.RibbonButton)sender == btnPcsSet3)
@@ -2371,6 +2387,7 @@ namespace EssPcsServer
                 m_UdpClient.m_nPcsId[2] = Int32.Parse(txtPcsId3.Text);
                 m_UdpClient.m_nPcsPeriod[2] = (Int32)numPcsPeriod3.Value;
 
+                m_UdpClient.setPcsSendIfOver(3, true);
                 m_UdpClient.runPcsTimer(3);
             }
         }
@@ -2381,19 +2398,25 @@ namespace EssPcsServer
             {
                 m_UdpClient.m_nPcsOut[0] = (Int32)numPcsOut1.Value;
 
-                m_UdpClient.runPcsTimer(1);
+                //  누르는 즉시 1회 보내고, 그 뒤로 인버터 출력이 설정값의 125% 를 넘으면 제어 주기마다, 70% 미만(0 포함)이면 1분마다 다시 보낸다(출력 오차 고려).
+                m_UdpClient.setPcsSendIfOver(1, true);
+                m_UdpClient.sendPcsOutNow(1, false);
             }
             else if ((C1.Win.Ribbon.RibbonButton)sender == btnPcsOut2)
             {
                 m_UdpClient.m_nPcsOut[1] = (Int32)numPcsOut2.Value;
 
-                m_UdpClient.runPcsTimer(2);
+                //  누르는 즉시 1회 보내고, 그 뒤로 인버터 출력이 설정값의 125% 를 넘으면 제어 주기마다, 70% 미만(0 포함)이면 1분마다 다시 보낸다(출력 오차 고려).
+                m_UdpClient.setPcsSendIfOver(2, true);
+                m_UdpClient.sendPcsOutNow(2, false);
             }
             else if ((C1.Win.Ribbon.RibbonButton)sender == btnPcsOut3)
             {
                 m_UdpClient.m_nPcsOut[2] = (Int32)numPcsOut3.Value;
 
-                m_UdpClient.runPcsTimer(3);
+                //  누르는 즉시 1회 보내고, 그 뒤로 인버터 출력이 설정값의 125% 를 넘으면 제어 주기마다, 70% 미만(0 포함)이면 1분마다 다시 보낸다(출력 오차 고려).
+                m_UdpClient.setPcsSendIfOver(3, true);
+                m_UdpClient.sendPcsOutNow(3, false);
             }
         }
 

@@ -56,7 +56,7 @@
     <Prefer32Bit>false</Prefer32Bit>
   </PropertyGroup>
   <PropertyGroup>
-    <ApplicationIcon>server-database.ico</ApplicationIcon>
+    <ApplicationIcon>ess-pcs.ico</ApplicationIcon>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|AnyCPU'">
     <DebugSymbols>true</DebugSymbols>
@@ -168,6 +168,7 @@
     <Reference Include="Microsoft.CSharp" />
     <Reference Include="System.Data" />
     <Reference Include="System.Deployment" />
+    <Reference Include="System.Design" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Xml" />
@@ -185,6 +186,35 @@
     <Compile Include="clsModBus.cs" />
     <Compile Include="clsPmsMsg.cs" />
     <Compile Include="clsEmsPlanner.cs" />
+    <Compile Include="clsSimClock.cs" />
+    <EmbeddedResource Include="simclock.ico" />
+    <EmbeddedResource Include="mode_general.png" />
+    <EmbeddedResource Include="mode_pv_curtail.png" />
+    <EmbeddedResource Include="mode_pv_ess.png" />
+    <EmbeddedResource Include="mode_freq.png" />
+    <EmbeddedResource Include="mode_load_reduction.png" />
+    <Compile Include="frmMain.TimerLog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="frmMain.ScenarioClear.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="clsDailyScenarioView.cs" />
+    <Compile Include="frmMain.OperationFile.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="frmMain.TaskbarIcon.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="frmMain.ModeIcons.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="frmMain.SimClock.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="frmSimClock.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="clsScenarioCommand.cs" />
     <Compile Include="clsSqlServer.cs" />
     <Compile Include="clsSqlServer.Group.cs" />
@@ -355,6 +385,7 @@
     <None Include="Resources\ribbon_show.png" />
     <None Include="Resources\ribbon_hide.png" />
     <Content Include="server-database.ico" />
+    <Content Include="ess-pcs.ico" />
     <None Include="Resources\nav_blue_bottom.png" />
     <None Include="Resources\nav_blue_up.png" />
     <None Include="Resources\event-delete2.png" />

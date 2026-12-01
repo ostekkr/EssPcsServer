@@ -33,6 +33,10 @@ namespace EssPcsServer
 
         //  보낸 뒤 주기 전송을 멈춘다(제한 해제값을 한 번만 보낼 때).
         public volatile bool[] m_bPcsSendOnce = { false, false, false };
+
+        //  [출력제어] 탭·PV 출력제한 시나리오의 주기 전송이면 true. 이때 주기 전송은 인버터 보고 출력이 설정값의 125% 를 넘을 때만 한다.
+        //  (EMS 시나리오의 주기 전송은 false 로 두어 예전처럼 매 주기 보낸다.)
+        public volatile bool[] m_bPcsSendIfOver = { false, false, false };
         public int[] m_nPcsPeriod = { 30, 30, 30 };
 
         public Stopwatch[] m_swPcs = { new Stopwatch(), new Stopwatch(), new Stopwatch() };
@@ -95,6 +99,119 @@ namespace EssPcsServer
             {
                 m_swPcs[nId - 1].Stop();
             }
+        }
+
+        /// <summary>주기 전송을 "인버터 출력 &gt; 설정값일 때만"으로 할지 정한다. [출력제어] 탭은 true, EMS 시나리오는 false.</summary>
+        public void setPcsSendIfOver(int nId, bool bIfOver)
+        {
+            if ((nId >= 1) && (nId <= 3))
+            {
+                m_bPcsSendIfOver[nId - 1] = bIfOver;
+            }
+        }
+
+        /// <summary>
+        /// 태양광 출력이 설정값의 이 배수를 넘을 때만 제어 명령을 보낸다.
+        /// 인버터 출력 오차를 고려해, 설정값의 125% 이내면 이미 제한된 것으로 보고 보내지 않는다.
+        /// </summary>
+        public const float PCS_SEND_OVER_RATIO = 1.25f;
+
+        /// <summary>태양광 출력이 설정값의 이 배수 미만(또는 0)이면 PCS_SEND_UNDER_PERIOD_SEC 마다 보낸다.</summary>
+        public const float PCS_SEND_UNDER_RATIO = 0.7f;
+
+        /// <summary>태양광 출력이 설정값의 70% 미만일 때의 전송 주기(초).</summary>
+        public const int PCS_SEND_UNDER_PERIOD_SEC = 60;
+
+        /// <summary>m_bPcsSendIfOver 이고 인버터 보고 출력이 0 이하이거나 설정값의 70% 미만인지.</summary>
+        private bool isPcsOutUnder(int i)
+        {
+            if (!m_bPcsSendIfOver[i] || i >= m_GenInfoList.Count)
+            {
+                return false;
+            }
+
+            clsGenInfo gen = m_GenInfoList[i];
+
+            if (!gen.m_bUpdated)
+            {
+                return false;
+            }
+
+            return (gen.m_fInvOut <= 0) || (gen.m_fInvOut < m_nPcsOut[i] * PCS_SEND_UNDER_RATIO);
+        }
+
+        /// <summary>주기 전송 간격(초). 태양광 출력이 설정값의 70% 미만이면 1분, 아니면 설정 주기.</summary>
+        private int pcsSendPeriodSec(int i)
+        {
+            return isPcsOutUnder(i) ? PCS_SEND_UNDER_PERIOD_SEC : m_nPcsPeriod[i];
+        }
+
+        /// <summary>
+        /// 주기 전송 차례에 실제로 보낼지 판단한다.
+        /// m_bPcsSendIfOver 이면 인버터(발전기 i+1) 보고 출력이 설정값의 125% 를 넘거나 70% 미만(0 포함)일 때만 보낸다.
+        /// 보고가 끊겨(3초 넘게 없음) 출력을 모르면 보낸다.
+        /// </summary>
+        private bool needPeriodicSend(int i)
+        {
+            if (!m_bPcsSendIfOver[i])
+            {
+                return true;
+            }
+
+            if (i >= m_GenInfoList.Count)
+            {
+                return true;
+            }
+
+            clsGenInfo gen = m_GenInfoList[i];
+
+            if (!gen.m_bUpdated)
+            {
+                return true;
+            }
+
+            //  태양광 출력이 0 이거나 설정값의 70% 미만이면 보낸다(주기 1분)
+            if (isPcsOutUnder(i))
+            {
+                return true;
+            }
+
+            return gen.m_fInvOut > m_nPcsOut[i] * PCS_SEND_OVER_RATIO;
+        }
+
+        /// <summary>
+        /// 인버터 보고 출력이 설정값(m_nPcsOut)의 125% 를 넘으면(또는 보고가 끊겨 모르면) 즉시 보내고 주기 전송을 이어 간다.
+        /// 125% 이내면 지금은 보내지 않고 주기 전송만 시작한다(주기마다 다시 비교).
+        /// 즉시 보냈으면 true. 주기 전송은 "초과일 때만" 규칙으로 바뀐다.
+        /// </summary>
+        public bool sendPcsOutNowIfOver(int nId)
+        {
+            if ((nId < 1) || (nId > 3))
+            {
+                return false;
+            }
+
+            m_bPcsSendIfOver[nId - 1] = true;
+
+            if (needPeriodicSend(nId - 1))
+            {
+                sendPcsOutNow(nId, false);
+                return true;
+            }
+
+            runPcsTimer(nId);
+            return false;
+        }
+
+        /// <summary>인버터(발전기 nId) 보고 출력. 보고가 끊겼으면 null.</summary>
+        public float? getInvOut(int nId)
+        {
+            if ((nId < 1) || (nId > m_GenInfoList.Count) || !m_GenInfoList[nId - 1].m_bUpdated)
+            {
+                return null;
+            }
+
+            return m_GenInfoList[nId - 1].m_fInvOut;
         }
 
         /// <summary>출력 제한값을 즉시 보내고, bOnce 가 false 면 그 뒤로 주기 전송을 이어 간다.</summary>
@@ -366,9 +483,25 @@ namespace EssPcsServer
                 }
                 finally
                 {
-                    if (m_udpClient != null)
+                    //  종료·연결 해제로 소켓이 닫힌 뒤에 콜백이 오면 BeginReceive 가 ObjectDisposedException 을 던진다.
+                    //  예전에는 이 예외가 처리되지 않아 프로그램이 그대로 종료됐다(정상 종료 때 설정 저장 전에 꺼짐).
+                    //  다시 받을 수 없으면 수신 시작 표시를 내려 송수신 스레드가 필요할 때 다시 시작하게 한다.
+                    UdpClient udp = m_udpClient;
+
+                    try
                     {
-                        m_udpClient.BeginReceive(new AsyncCallback(receiveCallback), null);
+                        if (udp != null)
+                        {
+                            udp.BeginReceive(new AsyncCallback(receiveCallback), null);
+                        }
+                        else
+                        {
+                            m_bUdpStartReceive = false;
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        m_bUdpStartReceive = false;
                     }
                 }
             }

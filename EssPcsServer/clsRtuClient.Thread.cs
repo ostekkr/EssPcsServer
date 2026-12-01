@@ -17,6 +17,55 @@ namespace EssPcsServer
         const int TREND_TIMEOUT = 100;
         const int TCPIP_RETRY_COUNT = 3;
 
+        /// <summary>요청 하나의 응답을 기다리는 최대 시간(ms). 지나면 응답 없음으로 보고 다음 요청을 보낸다.</summary>
+        const int REPLY_TIMEOUT = 500;
+
+        /// <summary>마지막 요청을 보낸 뒤 지난 시간</summary>
+        private readonly Stopwatch m_swReply = new Stopwatch();
+
+        /// <summary>
+        /// 보낸 요청의 응답을 기다리는 중인지. 보낼 때 send* 가 MODBUS_MODE_NORMAL 로 두고,
+        /// 응답이 정상 해석되면 ReceiveCallback 이 MODBUS_MODE_NONE(완료 기록 뒤 RUN_TREND)으로 바꾼다.
+        /// REPLY_TIMEOUT 이 지나면 기다림을 끝내고, 쓰기 명령이었으면 "응답 없음" 을 기록한다.
+        /// </summary>
+        private bool isWaitingReply()
+        {
+            if (m_nMode != clsConstant.MODBUS_MODE_NORMAL || !m_swReply.IsRunning)
+            {
+                return false;
+            }
+
+            if (m_swReply.ElapsedMilliseconds < REPLY_TIMEOUT)
+            {
+                return true;
+            }
+
+            int nCommandType = m_nCommandType;
+
+            m_swReply.Reset();
+            m_nExpectedLength = 0;
+            m_nExpectedCount = 0;
+            m_nMode = clsConstant.MODBUS_MODE_NONE;
+
+            //  상태 읽기 무응답은 연결 상태 쪽에서 다루므로 여기서는 쓰기 명령만 기록한다
+            if (nCommandType != clsConstant.PCS_DEVICE_TREND_DATA_RECEIVE)
+            {
+                makeStatus(String.Format("PCS {0} 명령 응답 없음 ({1} ms)", commandName(nCommandType), REPLY_TIMEOUT), true);
+            }
+
+            return false;
+        }
+
+        private static string commandName(int nCommandType)
+        {
+            if (nCommandType == clsConstant.ESSPCS_DEVICE_OUTPUT_SET) return "출력";
+            if (nCommandType == clsConstant.ESSPCS_DEVICE_INV_RUN) return "동작";
+            if (nCommandType == clsConstant.ESSPCS_DEVICE_INV_STOP) return "정지";
+            if (nCommandType == clsConstant.ESSPCS_DEVICE_INV_PARAMETER) return "파라미터";
+            if (nCommandType == clsConstant.ESSPCS_DEVICE_FAULT_CLEAR) return "고장 해제";
+            return nCommandType.ToString();
+        }
+
         int m_nTimeSyncTick = Environment.TickCount;
         int m_nManualTriggerTick = Environment.TickCount;
         public bool m_bWaitInsFile = false;
@@ -262,6 +311,14 @@ namespace EssPcsServer
                 {
                     if (m_bDaqRun && m_rtuClient.IsOpen)
                     {
+                        //  앞 요청(쓰기 명령·상태 읽기)의 응답을 기다리는 동안에는 아무것도 보내지 않는다.
+                        //  예전에는 응답과 상관없이 100 ms 마다 다음 요청을 보내, PCS 응답이 늦으면
+                        //  RS-485 에서 응답과 요청이 겹치고 응답이 다음 요청으로 해석돼 "전송 완료" 가 빠졌다.
+                        if (isWaitingReply())
+                        {
+                            continue;
+                        }
+
                         //...if (m_nMode == clsConstant.MODBUS_MODE_NONE)
                         {
                             if (CommandQueue.Count > 0)
@@ -271,13 +328,14 @@ namespace EssPcsServer
                                 if (m_nSendLength > 0)
                                 {
                                     Send(m_byteSend, m_nSendLength);
+                                    m_swReply.Restart();
                                     m_swTrendData.Restart();
                                     CommandQueue.DequeueFirst();
                                     nWaitCnt = 0;
                                 }
                             }
 
-                            if (m_swTrendData.ElapsedMilliseconds > TREND_TIMEOUT)
+                            if (!isWaitingReply() && (m_swTrendData.ElapsedMilliseconds > TREND_TIMEOUT))
                             {
                                 //...if (m_nMode == clsConstant.MODBUS_MODE_NONE)
                                 {
@@ -286,6 +344,12 @@ namespace EssPcsServer
                                     if (!m_bReqTrendStop)
                                     {
                                         Send(m_clsModbus.g_bSendBuffer, m_nSendLength);
+                                        m_swReply.Restart();
+                                    }
+                                    else
+                                    {
+                                        //  보내지 않았으니 응답을 기다리지 않는다
+                                        m_nMode = clsConstant.MODBUS_MODE_NONE;
                                     }
 
                                     m_timeStart = Environment.TickCount;

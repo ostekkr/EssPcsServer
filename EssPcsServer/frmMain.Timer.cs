@@ -49,6 +49,7 @@ namespace EssPcsServer
             }
             catch (Exception e)
             {
+                logTimerException("Setting_Write", e);
             }
             finally
             {
@@ -112,7 +113,7 @@ namespace EssPcsServer
             }
             catch (Exception ex)
             {
-
+                logTimerException("runDeviceLog", ex);
             }
         }
 
@@ -152,25 +153,26 @@ namespace EssPcsServer
                         }
 
                         m_rtuClient[nIndex].CommandQueue.RemoveAll(m => m.msgFinish == 2);
-                    }
 
-                    if (m_rtuClient[nIndex].m_nConnectionStatus == clsConstant.PCS_RTU_CONNECTED)
-                    {
-                        m_rtuClient[nIndex].m_bDaqRun = m_bDaqRun;
-                    }
-                    else
-                    {
-                        m_rtuClient[nIndex].m_bDaqRun = false;
+                        //  접속 상태·수집 플래그도 클라이언트가 있을 때만 다룬다(없으면 매 틱 예외가 났다)
+                        if (m_rtuClient[nIndex].m_nConnectionStatus == clsConstant.PCS_RTU_CONNECTED)
+                        {
+                            m_rtuClient[nIndex].m_bDaqRun = m_bDaqRun;
+                        }
+                        else
+                        {
+                            m_rtuClient[nIndex].m_bDaqRun = false;
+                        }
                     }
                 }
-                else
+                else if (m_rtuClient[nIndex] != null)
                 {
                     m_rtuClient[nIndex].m_bDaqRun = false;
                 }
             }
             catch (Exception ex)
             {
-
+                logTimerException("checkDeviceSetting", ex);
             }
         }
 
@@ -216,14 +218,15 @@ namespace EssPcsServer
 
                                 if (Math.Abs(ts.TotalSeconds) > 5)
                                 {
-                                    m_rtuClient[nIndex] = null;
+                                    //  칸을 비우기 전에 단계를 지운다(전에는 null 로 만든 뒤 접근해 매번 예외가 났다)
                                     m_rtuClient[nIndex].m_nDisConnectStep = 0;
+                                    m_rtuClient[nIndex] = null;
                                 }
                             }
                             else
                             {
-                                m_rtuClient[nIndex] = null;
                                 m_rtuClient[nIndex].m_nDisConnectStep = 0;
+                                m_rtuClient[nIndex] = null;
                             }
                         }
                         else if (m_rtuClient[nIndex].m_nDisConnectStep == -1)
@@ -275,7 +278,7 @@ namespace EssPcsServer
             }
             catch (Exception ex)
             {
-
+                logTimerException("runDeviceNetwork", ex);
             }
         }
 
@@ -292,7 +295,7 @@ namespace EssPcsServer
             }
             catch (Exception ex)
             {
-
+                logTimerException("runGatewayStatus", ex);
             }
         }
 
@@ -373,48 +376,94 @@ namespace EssPcsServer
 
         /// <summary>
         /// EMS 1초 주기 실행.
-        /// - PV 출력제한은 ESS 운영 선택과 따로 적용한다(PV 만 다루므로).
-        /// - ESS 는 부하감축 > 주파수 지원 > PV-ESS 연계 > 일반운영 순으로 하나만 실행한다.
+        /// - S1~S6 은 서로 상관없이 각자 자기 시간에 실행한다. ESS 시나리오(S2·S3·S5·S6)가 실행 중이 아니면 ESS 는 일반운영이다(S1·S4 는 PV 만 다룬다).
         ///   버전 2(구간 지령) 시나리오는 runEms_EssSegments, 버전 1 은 기존 함수를 그대로 쓴다.
         /// </summary>
         private void runEms()
         {
+            //  PCS 클라이언트(0번)나 PV UDP 가 아직 없으면 이번 주기는 지령 없이 넘어간다.
+            //  아래 EMS 함수들은 m_rtuClient[0]·m_UdpClient 를 null 검사 전에 읽으므로 입구에서 막는다.
+            string strSkip = null;
+
+            if (m_rtuClient == null || m_rtuClient.Count == 0 || m_rtuClient[0] == null)
+            {
+                strSkip = "PCS 장치 없음";
+            }
+            else if (m_UdpClient == null)
+            {
+                strSkip = "PV UDP 없음";
+            }
+
+            if (strSkip != null)
+            {
+                if (strSkip != m_strEmsSkipReason)
+                {
+                    m_strEmsSkipReason = strSkip;
+                    clsLog.addSystemLog(clsSimClock.LogTag() + "EMS 건너뜀 : " + strSkip);
+                }
+
+                return;
+            }
+
+            m_strEmsSkipReason = null;
+
             DateTime dtNow = clsClock.NowMinute();
 
-            float?[] pvLimits = clsEmsPlanner.PvLimits(m_scenarioCommandSet.PvCurtailment, dtNow);
-            applyPvLimits(pvLimits);
+            clsScenarioCommandSet set = m_scenarioCommandSet;
+            enEmsMode mode = enEmsMode.General;
+            bool bEssScenario = false;     //  ESS 를 다루는 시나리오(S2·S3·S5·S6)가 실행 중인지
 
-            clsScenarioCommandBase selected;
-            enEmsMode mode = clsEmsPlanner.SelectEssMode(m_scenarioCommandSet, dtNow, out selected);
+            //  S1~S6 은 각자 자기 시간에 실행한다
+            //  S1
+            applyPvLimits(clsEmsPlanner.PvLimits(set.PvCurtailment, dtNow), m_bPvLimitedS1, m_fPvSentS1);
+            if (clsEmsPlanner.InWindow(set.PvCurtailment, dtNow)) mode = enEmsMode.S1;
 
-            switch (mode)
+            //  S2
+            if (clsEmsPlanner.InWindow(set.PvEssControl, dtNow))
             {
-                case enEmsMode.LoadReduction:
-                    runEms_EssSegments(selected, dtNow);
-                    break;
-
-                case enEmsMode.FrequencySupport:
-                    if (selected.IsVersion2) runEms_EssSegments(selected, dtNow);
-                    else runEms_FrequencySupport((clsEssFrequencySupportCommand)selected);
-                    break;
-
-                case enEmsMode.PvEssControl:
-                    if (selected.IsVersion2) runEms_EssSegments(selected, dtNow);
-                    else runEms_PvEssControl((clsPvEssControlCommand)selected);
-                    break;
-
-                default:
-                    runEms_General();
-                    break;
+                if (set.PvEssControl.IsVersion2) runEms_EssSegments(set.PvEssControl, dtNow);
+                else runEms_PvEssControl(set.PvEssControl);
+                mode = enEmsMode.S2;
+                bEssScenario = true;
             }
 
-            //  운영모드 콤보 표시: ESS 운영 종류. ESS 가 일반운영이고 PV 제한 중이면 PVCurtailment 로 표시한다.
+            //  S3
+            if (clsEmsPlanner.InWindow(set.EssFrequencySupport, dtNow))
+            {
+                if (set.EssFrequencySupport.IsVersion2) runEms_EssSegments(set.EssFrequencySupport, dtNow);
+                else runEms_FrequencySupport(set.EssFrequencySupport);
+                mode = enEmsMode.S3;
+                bEssScenario = true;
+            }
+
+            //  S4
+            applyPvLimits(clsEmsPlanner.PvLimits(set.S4PvCurtailment, dtNow), m_bPvLimitedS4, m_fPvSentS4);
+            if (clsEmsPlanner.InWindow(set.S4PvCurtailment, dtNow)) mode = enEmsMode.S4;
+
+            //  S5
+            if (clsEmsPlanner.InWindow(set.S5PvEssControl, dtNow))
+            {
+                runEms_EssSegments(set.S5PvEssControl, dtNow);
+                mode = enEmsMode.S5;
+                bEssScenario = true;
+            }
+
+            //  S6
+            if (clsEmsPlanner.InWindow(set.S6FrequencySupport, dtNow))
+            {
+                runEms_EssSegments(set.S6FrequencySupport, dtNow);
+                mode = enEmsMode.S6;
+                bEssScenario = true;
+            }
+
+            //  ESS 시나리오가 실행 중이 아니면 ESS 는 일반운영(S1·S4 시간에도)
+            if (!bEssScenario)
+            {
+                runEms_General();
+            }
+
+            //  운영모드 콤보 표시: 실행 중인 시나리오
             int nIndex = (int)mode;
-
-            if (mode == enEmsMode.General && Array.Exists(pvLimits, x => x.HasValue))
-            {
-                nIndex = (int)enEmsMode.PvCurtailment;
-            }
 
             if (nIndex < comboBoxOperationMode.Items.Count && comboBoxOperationMode.SelectedIndex != nIndex)
             {

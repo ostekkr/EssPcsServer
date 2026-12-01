@@ -133,7 +133,7 @@ namespace EssPcsServer
             if (bSet)
             {
                 numEssDischargeOutputLimit.Text = String.Format("{0:F1}", fVal);
-                m_EssPcsServiceProxy.clearEssChargeOutput();
+                m_EssPcsServiceProxy.clearEssDischargeOutput();
             }
 
             //  발전량 연계

@@ -16,14 +16,16 @@ namespace EssPcsServer
         }
     }
 
-    /// <summary>runEms 가 이번 주기에 실행할 ESS 운영 종류. 값은 운영모드 콤보 인덱스와 같다.</summary>
+    /// <summary>실행 중인 시나리오. 값은 운영모드 콤보 순서(일반운영, S1~S6)와 같다.</summary>
     public enum enEmsMode
     {
         General = 0,
-        PvCurtailment = 1,
-        PvEssControl = 2,
-        FrequencySupport = 3,
-        LoadReduction = 4,
+        S1 = 1,     //  PV 출력제한 (PVCurtailment)
+        S2 = 2,     //  PV-ESS 연계 제어 (PVESSControl)
+        S3 = 3,     //  ESS 주파수 지원 (ESSFrequencySupport)
+        S4 = 4,     //  태양광 발전량 감축 (S4_PVGenerationCurtailment)
+        S5 = 5,     //  자가소비 PV-ESS 연동 (S5_PVESSSelfConsumption)
+        S6 = 6,     //  계통 주파수 지원 ESS (S6_FrequencySupportESS)
     }
 
     /// <summary>ESS 판단 결과. Status -1 충전, 1 방전, 0 정지. PowerKw 는 크기(0 이상).</summary>
@@ -47,8 +49,7 @@ namespace EssPcsServer
 
     /// <summary>
     /// 시나리오 버전 2 의 EMS 판단(화면·통신과 무관한 순수 계산).
-    /// - PV 출력제한(PVCurtailment)은 PV 만 다루므로 ESS 선택과 따로 계산한다.
-    /// - ESS 는 부하감축 > 주파수 지원 > PV-ESS 연계 > 일반운영 순으로 하나만 실행한다.
+    /// - S1~S6 은 서로 상관없이 각자 자기 시간에 실행한다.
     /// </summary>
     public static class clsEmsPlanner
     {
@@ -73,10 +74,35 @@ namespace EssPcsServer
 
             if (cmd.IsVersion2)
             {
-                return (now >= cmd.StartTime) && (now < cmd.EndTime);
+                bool bInPeriod = cmd.IsDaily ? cmd.InPeriod(now) : ((now >= cmd.StartTime) && (now < cmd.EndTime));
+
+                if (!bInPeriod)
+                {
+                    return false;
+                }
+
+                //  매일 반복: 기간 안이면서 그날의 첫 구간 시작~마지막 구간 끝 사이일 때만 활성
+                if (cmd.IsDaily)
+                {
+                    if (cmd.Segments == null || cmd.Segments.Count == 0)
+                    {
+                        return false;
+                    }
+
+                    DateTime t = SegmentClock(cmd, now);
+                    return (t >= cmd.Segments[0].Start) && (t < cmd.Segments[cmd.Segments.Count - 1].End);
+                }
+
+                return true;
             }
 
             return (now >= cmd.StartTime) && (now <= cmd.EndTime);
+        }
+
+        /// <summary>구간과 비교할 시각. 매일 반복이면 현재 시각을 기준일(DAILY_REF)의 같은 시각으로 바꾼다.</summary>
+        public static DateTime SegmentClock(clsScenarioCommandBase cmd, DateTime now)
+        {
+            return (cmd != null && cmd.IsDaily) ? clsScenarioCommandBase.DAILY_REF.Add(now.TimeOfDay) : now;
         }
 
         /// <summary>버전 2 에서 지금 적용할 구간. 없으면 null.</summary>
@@ -87,9 +113,17 @@ namespace EssPcsServer
                 return null;
             }
 
+            //  매일 반복은 기간(startTime~endTime) 밖이면 구간이 없다
+            if (cmd.IsDaily && !cmd.InPeriod(now))
+            {
+                return null;
+            }
+
+            DateTime t = SegmentClock(cmd, now);
+
             foreach (clsScenarioSegment seg in cmd.Segments)
             {
-                if (seg != null && seg.Contains(now))
+                if (seg != null && seg.Contains(t))
                 {
                     return seg;
                 }
@@ -137,37 +171,6 @@ namespace EssPcsServer
             }
 
             return limits;
-        }
-
-        /// <summary>ESS 를 맡을 시나리오를 우선순위대로 고른다. 전체 구간 안이면 활성이다.</summary>
-        public static enEmsMode SelectEssMode(clsScenarioCommandSet set, DateTime now, out clsScenarioCommandBase selected)
-        {
-            selected = null;
-
-            if (set == null)
-            {
-                return enEmsMode.General;
-            }
-
-            if (InWindow(set.EssLoadReduction, now))
-            {
-                selected = set.EssLoadReduction;
-                return enEmsMode.LoadReduction;
-            }
-
-            if (InWindow(set.EssFrequencySupport, now))
-            {
-                selected = set.EssFrequencySupport;
-                return enEmsMode.FrequencySupport;
-            }
-
-            if (InWindow(set.PvEssControl, now))
-            {
-                selected = set.PvEssControl;
-                return enEmsMode.PvEssControl;
-            }
-
-            return enEmsMode.General;
         }
 
         /// <summary>
@@ -227,6 +230,12 @@ namespace EssPcsServer
                 {
                     d.Reason = "목표 SoC 도달";
                     return d;
+                }
+
+                //  PV 기준 방전: PV 와 합쳐 powerKw 를 맞춘다(ESS = powerKw − PV 발전량, 0 미만이면 0)
+                if (seg.PowerBasis == "PV")
+                {
+                    fPower = Math.Max(0, fPower - Math.Max(0, fPvGenKw));
                 }
 
                 d.Status = 1;
