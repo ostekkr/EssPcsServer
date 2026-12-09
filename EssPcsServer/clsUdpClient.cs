@@ -37,9 +37,72 @@ namespace EssPcsServer
         //  [출력제어] 탭·PV 출력제한 시나리오의 주기 전송이면 true. 이때 주기 전송은 인버터 보고 출력이 설정값의 125% 를 넘을 때만 한다.
         //  (EMS 시나리오의 주기 전송은 false 로 두어 예전처럼 매 주기 보낸다.)
         public volatile bool[] m_bPcsSendIfOver = { false, false, false };
-        public int[] m_nPcsPeriod = { 30, 30, 30 };
+        public int[] m_nPcsPeriod = { 60, 60, 60 };
 
         public Stopwatch[] m_swPcs = { new Stopwatch(), new Stopwatch(), new Stopwatch() };
+
+        /// <summary>같은 인버터에 출력 제어 명령을 보내는 최소 간격(ms). 어떤 경로(즉시·주기·해제)든 이 안에는 다시 보내지 않는다.</summary>
+        public const int PV_MIN_SEND_INTERVAL_MS = 5000;
+
+        /// <summary>
+        /// 출력이 0(또는 보고 끊김)일 때 보낸 명령 뒤 인버터가 출력을 회복하기를 기다리는 최대 시간(ms).
+        /// RTU 는 출력 0 에서 상한을 받으면 인버터를 정지·운전으로 재기동하고 약 11초 멈추며, 재기동 중에 명령을 또 받으면
+        /// 다시 재기동해 출력이 계속 0 에 머문다. 그래서 그 뒤 보고 출력이 0 보다 커질 때까지(최대 이 시간) 다시 보내지 않는다.
+        /// </summary>
+        public const int PV_RECOVER_MAX_MS = 120000;
+
+        /// <summary>인버터별 마지막 출력 제어 명령 전송 뒤 지난 시간</summary>
+        public Stopwatch[] m_swLastSend = { new Stopwatch(), new Stopwatch(), new Stopwatch() };
+
+        /// <summary>마지막 명령을 출력 0(또는 보고 끊김) 상태에서 보내 회복을 기다리는 중인지</summary>
+        public volatile bool[] m_bWaitRecover = { false, false, false };
+
+        /// <summary>대기 중이라 전송을 미뤘다는 로그를 이번 대기에서 남겼는지(같은 로그 반복 방지)</summary>
+        private readonly bool[] m_bHoldLogged = { false, false, false };
+
+        /// <summary>
+        /// 지금 PV 하나(0~2)에 명령을 보내면 안 되는지.
+        /// 마지막 전송 뒤 5초가 안 됐거나, 출력 0 에서 보낸 명령 뒤 아직 보고 출력이 0 보다 커지지 않았으면(최대 2분) true.
+        /// </summary>
+        public bool isPcsSendHold(int n)
+        {
+            if (!m_swLastSend[n].IsRunning)
+            {
+                return false;
+            }
+
+            long ms = m_swLastSend[n].ElapsedMilliseconds;
+
+            if (ms < PV_MIN_SEND_INTERVAL_MS)
+            {
+                return true;
+            }
+
+            if (!m_bWaitRecover[n])
+            {
+                return false;
+            }
+
+            float? fOut = getInvOut(n + 1);
+
+            if ((fOut.HasValue && fOut.Value > 0) || ms >= PV_RECOVER_MAX_MS)
+            {
+                m_bWaitRecover[n] = false;
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>명령을 보냈을 때 대기 상태를 기록한다. 보낼 때 출력이 0 이거나 보고가 끊겼으면 회복을 기다린다.</summary>
+        internal void markPcsSent(int n)
+        {
+            float? fOut = getInvOut(n + 1);
+
+            m_swLastSend[n].Restart();
+            m_bWaitRecover[n] = !fOut.HasValue || fOut.Value <= 0;
+            m_bHoldLogged[n] = false;
+        }
 
         System.Threading.Thread _ClientThread = null;
         public int m_nComErrorCount = 0;
@@ -140,10 +203,19 @@ namespace EssPcsServer
             return (gen.m_fInvOut <= 0) || (gen.m_fInvOut < m_nPcsOut[i] * PCS_SEND_UNDER_RATIO);
         }
 
-        /// <summary>주기 전송 간격(초). 태양광 출력이 설정값의 70% 미만이면 1분, 아니면 설정 주기.</summary>
+        /// <summary>출력 제어 주기 전송의 최소 간격(초). 설정 주기가 이보다 짧아도 이 간격으로 보낸다.</summary>
+        public const int PCS_SEND_MIN_PERIOD_SEC = 60;
+
+        /// <summary>설정 주기를 최소 1분으로 맞춘다(0 이하는 전송 안 함 그대로).</summary>
+        public static int clampPcsPeriod(int nSec)
+        {
+            return (nSec <= 0) ? nSec : Math.Max(nSec, PCS_SEND_MIN_PERIOD_SEC);
+        }
+
+        /// <summary>주기 전송 간격(초). 태양광 출력이 설정값의 70% 미만이면 1분, 아니면 설정 주기(최소 1분).</summary>
         private int pcsSendPeriodSec(int i)
         {
-            return isPcsOutUnder(i) ? PCS_SEND_UNDER_PERIOD_SEC : m_nPcsPeriod[i];
+            return isPcsOutUnder(i) ? PCS_SEND_UNDER_PERIOD_SEC : clampPcsPeriod(m_nPcsPeriod[i]);
         }
 
         /// <summary>

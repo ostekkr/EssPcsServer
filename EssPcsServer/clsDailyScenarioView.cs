@@ -233,11 +233,15 @@ namespace EssPcsServer
         [DisplayName("05. 목표 SoC(%)")]
         public float? TargetSoc { get; set; }
 
-        [DisplayName("06. 시작")]
+        [DisplayName("06. 전력 offset(kW)")]
+        [Description("출력 기준으로 구한 충·방전 전력에 더하는 값(kW, 음수 가능). 예) PV 기준 충전 + 3 = PV 발전량 + 3 kW 충전. 충전은 태양광 발전량이 0 보다 클 때만 더한다")]
+        public float? PowerOffsetKw { get; set; }
+
+        [DisplayName("07. 시작")]
         [Description("HH:mm")]
         public string Start { get; set; }
 
-        [DisplayName("07. 끝")]
+        [DisplayName("08. 끝")]
         [Description("HH:mm (24:00 까지)")]
         public string End { get; set; }
 
@@ -553,6 +557,7 @@ namespace EssPcsServer
                     PowerKw = seg.PowerKw.HasValue ? seg.PowerKw.Value : 0,
                     ChargeRatio = seg.ChargeRatio,
                     TargetSoc = seg.TargetSoc,
+                    PowerOffsetKw = seg.PowerOffsetKw,
                     Start = clsDailyView.Hm(seg.Start),
                     End = clsDailyView.Hm(seg.End)
                 });
@@ -586,7 +591,8 @@ namespace EssPcsServer
                     PowerBasis = t.PowerBasis,
                     PowerKw = t.PowerKw,
                     ChargeRatio = t.ChargeRatio,
-                    TargetSoc = t.TargetSoc
+                    TargetSoc = t.TargetSoc,
+                    PowerOffsetKw = t.PowerOffsetKw
                 });
             }
 

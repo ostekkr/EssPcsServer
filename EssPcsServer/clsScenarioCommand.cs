@@ -243,6 +243,15 @@ namespace EssPcsServer
         [JsonProperty("targetSoc")]
         public float? TargetSoc { get; set; }
 
+        /// <summary>
+        /// 충·방전 전력 offset(kW, 선택, 음수 가능). 출력 기준으로 구한 전력에 더한다.
+        /// 예: PV 기준 충전 + offset 3 → ESS 충전 = PV 발전량 × 충전 비율 + 3 kW. 생략하면 0.
+        /// 충전은 태양광 발전량이 0 보다 클 때만 더한다. 방전은 항상 더한다.
+        /// </summary>
+        [DisplayName("전력 offset(kW)")]
+        [JsonProperty("powerOffsetKw", NullValueHandling = NullValueHandling.Ignore)]
+        public float? PowerOffsetKw { get; set; }
+
         public bool Contains(DateTime now)
         {
             return (Start <= now) && (now < End);
@@ -259,7 +268,9 @@ namespace EssPcsServer
                 return strTime + " " + string.Join(", ", Resources);
             }
 
-            return string.Format("{0} {1} {2}kW{3}", strTime, Mode, PowerKw, TargetSoc.HasValue ? " SoC " + TargetSoc.Value + "%" : "");
+            string strOffset = (PowerOffsetKw.HasValue && PowerOffsetKw.Value != 0) ? string.Format(" {0}{1}kW", PowerOffsetKw.Value > 0 ? "+" : "", PowerOffsetKw.Value) : "";
+
+            return string.Format("{0} {1} {2}kW{3}{4}", strTime, Mode, PowerKw, strOffset, TargetSoc.HasValue ? " SoC " + TargetSoc.Value + "%" : "");
         }
     }
 
@@ -271,6 +282,23 @@ namespace EssPcsServer
         [Editor(typeof(clsViewCollectionEditor), typeof(System.Drawing.Design.UITypeEditor))]
         [JsonProperty("resources")]
         public List<clsPvResourceLimit> Resources { get; set; } = new List<clsPvResourceLimit>();
+
+        /// <summary>
+        /// 출력 제어 명령 주기 전송 간격(초, 선택). 생략하면 60초, 60 미만(0·음수 포함)은 60초로 올린다.
+        /// 상한 변경·해제 때의 즉시 전송에는 적용하지 않는다. 출력이 상한의 70% 미만·0 일 때는 이 값과 관계없이 1분마다 보낸다.
+        /// </summary>
+        [Category("제어 대상")]
+        [DisplayName("전송 주기(초)")]
+        [JsonProperty("sendPeriodSec", NullValueHandling = NullValueHandling.Ignore)]
+        public int? SendPeriodSec { get; set; }
+
+        /// <summary>실제로 쓰는 전송 주기(초): 생략 60, 최소 60.</summary>
+        [Browsable(false)]
+        [JsonIgnore]
+        public int EffectiveSendPeriodSec
+        {
+            get { return Math.Max(SendPeriodSec ?? clsUdpClient.PCS_SEND_MIN_PERIOD_SEC, clsUdpClient.PCS_SEND_MIN_PERIOD_SEC); }
+        }
 
         //  PV 출력제한은 ESS 를 다루지 않으므로 SoC 기준은 화면에 보이지 않게 한다(값은 그대로 읽고 쓴다).
         [Browsable(false)]

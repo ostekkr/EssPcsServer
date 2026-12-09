@@ -228,9 +228,50 @@ namespace EssPcsServer
         */
 
 
+        /// <summary>
+        /// 응답 프레임이 틀렸으면 그 사유를, 맞으면 null 을 돌려준다(판정 순서는 modbusParsePacket 과 같다).
+        /// </summary>
+        public static string ParseErrorText(byte[] buf, int nLen, byte bDeviceAddr, byte bSentFunction)
+        {
+            if (nLen <= 4)
+            {
+                return "응답 길이 부족";
+            }
+
+            UInt16 calcCrc16 = clsCrc16.crc16_Bigendian(buf, nLen - 2);
+            UInt16 crc16 = (UInt16)(buf[nLen - 2] * 0x100 + buf[nLen - 1]);
+
+            if (calcCrc16 != crc16)
+            {
+                return "CRC 오류";
+            }
+
+            if (buf[0] != bDeviceAddr)
+            {
+                return String.Format("국번 불일치({0})", buf[0]);
+            }
+
+            if (buf[1] != bSentFunction)
+            {
+                return ((buf[1] & 0x80) != 0)
+                    ? String.Format("예외 응답(코드 {0})", buf[2])
+                    : String.Format("기능 코드 불일치(0x{0:X2})", buf[1]);
+            }
+
+            return null;
+        }
+
         public bool modbusParsePacket(int nLen)
         {
             bool bResult = false;
+
+            //  해석 실패 사유(쓰기 명령 응답 실패 문구에 쓴다)
+            string strError = ParseErrorText(m_byteReceive, nLen, (byte)m_clsSettingInfo.nDeviceAddr, m_clsModbus.g_bSendBuffer[1]);
+
+            if (strError != null)
+            {
+                m_strReplyError = strError;
+            }
 
             if (nLen > 4)   /*  MIN LENGTH : Exception Code Length = 5   */
             {
@@ -302,6 +343,12 @@ namespace EssPcsServer
                 m_swTrendData.Restart();
                 m_bReceiveTrendData = false;
 //            }
+        }
+
+        /// <summary>화면(Device Log)과 시스템 로그에 상태 문구를 남긴다. makeStatus 와 달리 통신 상태(모드)는 건드리지 않는다.</summary>
+        public void addStatusMessage(string strMsg)
+        {
+            m_statusList.Enqueue(new clsStatus(strMsg, true));
         }
 
         void makeStatus(string strMsg, bool bLog)
@@ -1016,6 +1063,10 @@ namespace EssPcsServer
                 {
                     m_nSendLength = nSend;
                     Array.Copy(byteSend, m_byteSend, m_nSendLength);
+
+                    //  받은 버퍼를 비우지 않는다(DiscardInBuffer 는 수신 처리기의 읽기를 취소해 포트를 닫게 한다).
+                    //  앞 요청의 늦은 응답은 FindReplyFrame 이 건너뛴다.
+
                     m_rtuClient.Write(m_byteSend, 0, m_nSendLength);
                     SendCallback();
                 }
@@ -1441,7 +1492,9 @@ namespace EssPcsServer
             m_nStep = 0;
             m_nErrorCount = 0;
 
-            m_nExpectedLength = 0;
+            //  쓰기 응답(8바이트)이 나뉘어 와도 다 모일 때까지 누적해 판정한다
+            m_nExpectedLength = WRITE_REPLY_LENGTH;
+            m_nExpectedCount = 0;
 
             m_nMode = clsConstant.MODBUS_MODE_NORMAL;
             clsLog.addSystemLog("setInverterParameter");
@@ -1460,7 +1513,9 @@ namespace EssPcsServer
             m_nStep = 0;
             m_nErrorCount = 0;
 
-            m_nExpectedLength = 0;
+            //  쓰기 응답(8바이트)이 나뉘어 와도 다 모일 때까지 누적해 판정한다
+            m_nExpectedLength = WRITE_REPLY_LENGTH;
+            m_nExpectedCount = 0;
 
             m_nMode = clsConstant.MODBUS_MODE_NORMAL;
             clsLog.addSystemLog("sendEssPcsRun");
@@ -1479,7 +1534,9 @@ namespace EssPcsServer
             m_nStep = 0;
             m_nErrorCount = 0;
 
-            m_nExpectedLength = 0;
+            //  쓰기 응답(8바이트)이 나뉘어 와도 다 모일 때까지 누적해 판정한다
+            m_nExpectedLength = WRITE_REPLY_LENGTH;
+            m_nExpectedCount = 0;
 
             m_nMode = clsConstant.MODBUS_MODE_NORMAL;
             clsLog.addSystemLog("sendEssPcsStop");
@@ -1498,7 +1555,9 @@ namespace EssPcsServer
             m_nStep = 0;
             m_nErrorCount = 0;
 
-            m_nExpectedLength = 0;
+            //  쓰기 응답(8바이트)이 나뉘어 와도 다 모일 때까지 누적해 판정한다
+            m_nExpectedLength = WRITE_REPLY_LENGTH;
+            m_nExpectedCount = 0;
 
             m_nMode = clsConstant.MODBUS_MODE_NORMAL;
             clsLog.addSystemLog("sendEssPcsOutput");
@@ -1517,7 +1576,9 @@ namespace EssPcsServer
             m_nStep = 0;
             m_nErrorCount = 0;
 
-            m_nExpectedLength = 0;
+            //  쓰기 응답(8바이트)이 나뉘어 와도 다 모일 때까지 누적해 판정한다
+            m_nExpectedLength = WRITE_REPLY_LENGTH;
+            m_nExpectedCount = 0;
 
             m_nMode = clsConstant.MODBUS_MODE_NORMAL;
             clsLog.addSystemLog("sendEssPcsFaultClear");
@@ -1536,7 +1597,9 @@ namespace EssPcsServer
             m_nStep = 0;
             m_nErrorCount = 0;
 
-            m_nExpectedLength = 0;
+            //  쓰기 응답(8바이트)이 나뉘어 와도 다 모일 때까지 누적해 판정한다
+            m_nExpectedLength = WRITE_REPLY_LENGTH;
+            m_nExpectedCount = 0;
 
             m_nMode = clsConstant.MODBUS_MODE_NORMAL;
             clsLog.addSystemLog("sendEssPcsWarnClear");

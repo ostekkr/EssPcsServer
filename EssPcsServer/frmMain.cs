@@ -545,6 +545,7 @@ namespace EssPcsServer
             initSimClock();
             initOperationModeIcons();
             initTaskbarIcon();
+            initBmsStatusPanel();
             initScenarioClearButton();
             initOperationFileButtons();
 
@@ -657,6 +658,7 @@ namespace EssPcsServer
                 Properties.Settings.Default.essDischargeSocLimit = Single.Parse(numEssDischargeSocLimit.Text);
                 Properties.Settings.Default.essDischargeOutputLimit = Single.Parse(numEssDischargeOutputLimit.Text);
 
+                Properties.Settings.Default.essGeneralRun = chkEssGeneralRun.Checked;
                 Properties.Settings.Default.essGenUse = chkEssGen.Checked;
                 Properties.Settings.Default.essGenOutPower = Single.Parse(numEssGenOutPower.Text);
                 Properties.Settings.Default.essGenOutPercent = Single.Parse(numEssGenOutPercent.Text);
@@ -736,6 +738,9 @@ namespace EssPcsServer
             numEssDischargeSocLimit.Text = String.Format("{0:F1}", Properties.Settings.Default.essDischargeSocLimit);
             numEssDischargeOutputLimit.Text = String.Format("{0:F1}", Properties.Settings.Default.essDischargeOutputLimit);
 
+            m_bLoadingGeneralRun = true;
+            chkEssGeneralRun.Checked = Properties.Settings.Default.essGeneralRun;
+            m_bLoadingGeneralRun = false;
             chkEssGen.Checked = Properties.Settings.Default.essGenUse;
             numEssGenOutPower.Text = String.Format("{0:F1}", Properties.Settings.Default.essGenOutPower);
             numEssGenOutPercent.Text = String.Format("{0:F1}", Properties.Settings.Default.essGenOutPercent);
@@ -755,9 +760,9 @@ namespace EssPcsServer
             numPcsOut2.Value = (decimal)Properties.Settings.Default.pcsOut2;
             numPcsOut3.Value = (decimal)Properties.Settings.Default.pcsOut3;
 
-            numPcsPeriod1.Value = (decimal)Properties.Settings.Default.pcsPeriod1;
-            numPcsPeriod2.Value = (decimal)Properties.Settings.Default.pcsPeriod2;
-            numPcsPeriod3.Value = (decimal)Properties.Settings.Default.pcsPeriod3;
+            numPcsPeriod1.Value = (decimal)Math.Max(Properties.Settings.Default.pcsPeriod1, clsUdpClient.PCS_SEND_MIN_PERIOD_SEC);
+            numPcsPeriod2.Value = (decimal)Math.Max(Properties.Settings.Default.pcsPeriod2, clsUdpClient.PCS_SEND_MIN_PERIOD_SEC);
+            numPcsPeriod3.Value = (decimal)Math.Max(Properties.Settings.Default.pcsPeriod3, clsUdpClient.PCS_SEND_MIN_PERIOD_SEC);
 
             comboBoxOperationMode.SelectedIndex = 0;
 
@@ -863,9 +868,9 @@ namespace EssPcsServer
                 m_UdpClient.m_nPcsOut[1] = (Int32)Properties.Settings.Default.pcsOut2;
                 m_UdpClient.m_nPcsOut[2] = (Int32)Properties.Settings.Default.pcsOut3;
 
-                m_UdpClient.m_nPcsPeriod[0] = (Int32)Properties.Settings.Default.pcsPeriod1;
-                m_UdpClient.m_nPcsPeriod[1] = (Int32)Properties.Settings.Default.pcsPeriod2;
-                m_UdpClient.m_nPcsPeriod[2] = (Int32)Properties.Settings.Default.pcsPeriod3;
+                m_UdpClient.m_nPcsPeriod[0] = clsUdpClient.clampPcsPeriod((Int32)Properties.Settings.Default.pcsPeriod1);
+                m_UdpClient.m_nPcsPeriod[1] = clsUdpClient.clampPcsPeriod((Int32)Properties.Settings.Default.pcsPeriod2);
+                m_UdpClient.m_nPcsPeriod[2] = clsUdpClient.clampPcsPeriod((Int32)Properties.Settings.Default.pcsPeriod3);
             }
 
             timerEssPcs.Enabled = true;
@@ -1950,6 +1955,9 @@ namespace EssPcsServer
                 txtBmsSoc.Text = String.Format("[SOC: {0:F1}%]", m_rtuClient[0].m_TrendInfo.fBatSoc);
                 txtPcsOutput.Text = String.Format("[OUT: {0:F1}kW]", m_rtuClient[0].m_TrendInfo.fBatteryPower);
 
+                //  Device Log 아래 BMS 상태, PCS DC Link 0 V 오류 표시
+                updateBmsStatusPanel();
+
                 switch(m_rtuClient[0].m_TrendInfo.nInvStatus)
                 {
                     case 1:
@@ -2005,9 +2013,10 @@ namespace EssPcsServer
                         msg.msgType = clsConstant.ESSPCS_CMD_OUTPUT_SET;
                         msg.msgFinish = 0; msg.msgDevice = 0;
                         msg.msgBuf = new Byte[4];
-                        Int16 sData2 = (Int16)(fSetP2 * 10);
+                        //  0.1 kW 단위로 반올림(버림이면 0.88 → 0.8 처럼 지령과 어긋난다)
+                        Int16 sData2 = (Int16)Math.Round(Math.Round((double)fSetP2, 1) * 10);
                         msg.msgBuf[0] = (Byte)(sData2 >> 8); msg.msgBuf[1] = (Byte)(sData2 >> 0);
-                        sData2 = (Int16)(fSetQ2 * 10);
+                        sData2 = (Int16)Math.Round(Math.Round((double)fSetQ2, 1) * 10);
                         msg.msgBuf[2] = (Byte)(sData2 >> 8); msg.msgBuf[3] = (Byte)(sData2 >> 0);
                         rtuClient0.CommandQueue.Enqueue(msg);
                         m_EssPcsServiceProxy.setInvSet(0, false, 0.0f, 0.0f);
@@ -2042,9 +2051,12 @@ namespace EssPcsServer
             {
                 if (m_EssBmsServiceProxy != null && m_rtuClient.Count > 0 && m_rtuClient[0] != null)
                 {
-                    if (m_EssBmsServiceProxy.GetServerStatus())
+                    m_bBmsServerOk = m_EssBmsServiceProxy.GetServerStatus();
+
+                    if (m_bBmsServerOk)
                     {
                         clsEssBmsInfo bmsInfo = m_EssBmsServiceProxy.GetBmsInfo(0);
+                        m_lastBmsInfo = bmsInfo;
                         m_rtuClient[0].m_TrendInfo.fBatSoc = bmsInfo.fSoc;
 
                         //  BMS 서버가 살아 있어도 BMS 장치 응답이 끊기면 dtTime 이 멈춘다. 새로 읽은 값일 때만 SoC 갱신으로 본다.
@@ -2367,7 +2379,7 @@ namespace EssPcsServer
             {
                 m_UdpClient.m_strRtuIp[0] = txtRtuIpAddress1.Text;
                 m_UdpClient.m_nPcsId[0] = Int32.Parse(txtPcsId1.Text);
-                m_UdpClient.m_nPcsPeriod[0] = (Int32)numPcsPeriod1.Value;
+                m_UdpClient.m_nPcsPeriod[0] = clsUdpClient.clampPcsPeriod((Int32)numPcsPeriod1.Value);
 
                 m_UdpClient.setPcsSendIfOver(1, true);
                 m_UdpClient.runPcsTimer(1);
@@ -2376,7 +2388,7 @@ namespace EssPcsServer
             {
                 m_UdpClient.m_strRtuIp[1] = txtRtuIpAddress2.Text;
                 m_UdpClient.m_nPcsId[1] = Int32.Parse(txtPcsId2.Text);
-                m_UdpClient.m_nPcsPeriod[1] = (Int32)numPcsPeriod2.Value;
+                m_UdpClient.m_nPcsPeriod[1] = clsUdpClient.clampPcsPeriod((Int32)numPcsPeriod2.Value);
 
                 m_UdpClient.setPcsSendIfOver(2, true);
                 m_UdpClient.runPcsTimer(2);
@@ -2385,7 +2397,7 @@ namespace EssPcsServer
             {
                 m_UdpClient.m_strRtuIp[2] = txtRtuIpAddress3.Text;
                 m_UdpClient.m_nPcsId[2] = Int32.Parse(txtPcsId3.Text);
-                m_UdpClient.m_nPcsPeriod[2] = (Int32)numPcsPeriod3.Value;
+                m_UdpClient.m_nPcsPeriod[2] = clsUdpClient.clampPcsPeriod((Int32)numPcsPeriod3.Value);
 
                 m_UdpClient.setPcsSendIfOver(3, true);
                 m_UdpClient.runPcsTimer(3);

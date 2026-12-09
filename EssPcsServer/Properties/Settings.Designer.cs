@@ -278,6 +278,18 @@ namespace EssPcsServer.Properties {
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
         [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        public bool essGeneralRun {
+            get {
+                return ((bool)(this["essGeneralRun"]));
+            }
+            set {
+                this["essGeneralRun"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
         public bool essGenUse {
             get {
                 return ((bool)(this["essGenUse"]));
@@ -445,7 +457,7 @@ namespace EssPcsServer.Properties {
         
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
-        [global::System.Configuration.DefaultSettingValueAttribute("30")]
+        [global::System.Configuration.DefaultSettingValueAttribute("60")]
         public int pcsPeriod1 {
             get {
                 return ((int)(this["pcsPeriod1"]));
@@ -457,7 +469,7 @@ namespace EssPcsServer.Properties {
         
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
-        [global::System.Configuration.DefaultSettingValueAttribute("30")]
+        [global::System.Configuration.DefaultSettingValueAttribute("60")]
         public int pcsPeriod2 {
             get {
                 return ((int)(this["pcsPeriod2"]));
@@ -469,7 +481,7 @@ namespace EssPcsServer.Properties {
         
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
-        [global::System.Configuration.DefaultSettingValueAttribute("30")]
+        [global::System.Configuration.DefaultSettingValueAttribute("60")]
         public int pcsPeriod3 {
             get {
                 return ((int)(this["pcsPeriod3"]));

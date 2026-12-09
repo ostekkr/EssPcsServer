@@ -87,6 +87,18 @@ namespace EssPcsServer
                 return;
             }
 
+            //  최소 간격(5초)·재기동 회복 대기 중이면 보내지 않는다. 즉시 전송 요청은 지우지 않고 대기가 끝나면 마지막 값으로 보낸다.
+            if (isPcsSendHold(n))
+            {
+                if ((m_bPcsSendNow[n] || (m_swPcs[n].IsRunning && m_swPcs[n].ElapsedMilliseconds >= ((long)pcsSendPeriodSec(n) * 1000))) && !m_bHoldLogged[n] && m_bWaitRecover[n])
+                {
+                    m_bHoldLogged[n] = true;
+                    clsLog.addSystemLog(clsSimClock.LogTag() + string.Format("PV-00{0} 출력 제한 전송 대기 : 인버터 재기동 회복 대기 중(출력 0)", n + 1));
+                }
+
+                return;
+            }
+
             bool bSendNow = m_bPcsSendNow[n];
             //  주기: 태양광 출력이 설정값의 70% 미만이면 1분, 아니면 설정 주기
             bool bPeriodDue = !bSendNow && m_swPcs[n].IsRunning && (m_swPcs[n].ElapsedMilliseconds >= ((long)pcsSendPeriodSec(n) * 1000));
@@ -117,6 +129,7 @@ namespace EssPcsServer
                 bTx[5] = bFloat[3];
 
                 m_udpClient.Send(bTx, bTx.Length, strIp, 50001);
+                markPcsSent(n);
                 m_strLastSendError[n] = null;
             }
             catch (Exception ex)

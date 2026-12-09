@@ -20,13 +20,33 @@ namespace EssPcsServer
         /// <summary>요청 하나의 응답을 기다리는 최대 시간(ms). 지나면 응답 없음으로 보고 다음 요청을 보낸다.</summary>
         const int REPLY_TIMEOUT = 500;
 
+        /// <summary>PCS 제어 명령(동작·정지·출력·고장 해제·파라미터 쓰기)의 응답을 기다리는 최대 시간(ms). 상태 읽기는 REPLY_TIMEOUT 을 쓴다.</summary>
+        const int COMMAND_REPLY_TIMEOUT = 1000;
+
+        /// <summary>요청 종류에 맞는 응답 대기 시간(ms)</summary>
+        public static int ReplyTimeoutMs(int nCommandType)
+        {
+            return IsControlCommand(nCommandType) ? COMMAND_REPLY_TIMEOUT : REPLY_TIMEOUT;
+        }
+
+        /// <summary>PCS 제어(쓰기) 명령인지: 동작·정지·출력·파라미터·고장 해제·경고 해제</summary>
+        public static bool IsControlCommand(int nCommandType)
+        {
+            return nCommandType == clsConstant.ESSPCS_DEVICE_INV_RUN
+                || nCommandType == clsConstant.ESSPCS_DEVICE_INV_STOP
+                || nCommandType == clsConstant.ESSPCS_DEVICE_OUTPUT_SET
+                || nCommandType == clsConstant.ESSPCS_DEVICE_INV_PARAMETER
+                || nCommandType == clsConstant.ESSPCS_DEVICE_FAULT_CLEAR
+                || nCommandType == clsConstant.ESSPCS_DEVICE_WARN_CLEAR;
+        }
+
         /// <summary>마지막 요청을 보낸 뒤 지난 시간</summary>
         private readonly Stopwatch m_swReply = new Stopwatch();
 
         /// <summary>
         /// 보낸 요청의 응답을 기다리는 중인지. 보낼 때 send* 가 MODBUS_MODE_NORMAL 로 두고,
         /// 응답이 정상 해석되면 ReceiveCallback 이 MODBUS_MODE_NONE(완료 기록 뒤 RUN_TREND)으로 바꾼다.
-        /// REPLY_TIMEOUT 이 지나면 기다림을 끝내고, 쓰기 명령이었으면 "응답 없음" 을 기록한다.
+        /// 대기 시간(상태 읽기 REPLY_TIMEOUT, 제어 명령 COMMAND_REPLY_TIMEOUT)이 지나면 기다림을 끝내고, 쓰기 명령이었으면 "응답 없음" 을 기록한다.
         /// </summary>
         private bool isWaitingReply()
         {
@@ -35,25 +55,54 @@ namespace EssPcsServer
                 return false;
             }
 
-            if (m_swReply.ElapsedMilliseconds < REPLY_TIMEOUT)
+            int nCommandType = m_nCommandType;
+            int nTimeout = ReplyTimeoutMs(nCommandType);
+
+            if (m_swReply.ElapsedMilliseconds < nTimeout)
             {
                 return true;
             }
 
-            int nCommandType = m_nCommandType;
+            //  받은 바이트로 실패 사유를 정한다(아무것도 못 받았으면 null → "응답 없음")
+            string strStale = DescribeUnmatched(m_bExpectedBuffer, m_nExpectedCount, (byte)m_clsSettingInfo.nDeviceAddr, m_clsModbus.g_bSendBuffer[1]);
+
+            if (strStale != null)
+            {
+                m_strReplyError = strStale;
+            }
 
             m_swReply.Reset();
             m_nExpectedLength = 0;
             m_nExpectedCount = 0;
             m_nMode = clsConstant.MODBUS_MODE_NONE;
 
-            //  상태 읽기 무응답은 연결 상태 쪽에서 다루므로 여기서는 쓰기 명령만 기록한다
-            if (nCommandType != clsConstant.PCS_DEVICE_TREND_DATA_RECEIVE)
+            //  상태 읽기 무응답은 연결 상태 쪽에서 다루므로 여기서는 제어(쓰기) 명령만 기록한다
+            if (IsControlCommand(nCommandType))
             {
-                makeStatus(String.Format("PCS {0} 명령 응답 없음 ({1} ms)", commandName(nCommandType), REPLY_TIMEOUT), true);
+                makeStatus(ReplyFailText(commandName(nCommandType), m_nReplyBytes, m_strReplyError, nTimeout), true);
             }
 
             return false;
+        }
+
+        /// <summary>요청을 보낸 뒤 받은 바이트 수(응답 실패 사유 표시용)</summary>
+        private int m_nReplyBytes = 0;
+
+        /// <summary>마지막으로 해석에 실패한 응답의 사유(CRC 오류 등). 없으면 null</summary>
+        private string m_strReplyError = null;
+
+        /// <summary>
+        /// 쓰기 명령 응답 실패 문구. 아무것도 못 받았으면 "응답 없음", 받았는데 틀렸으면 사유(CRC 오류 등)와 받은 바이트 수를 적는다.
+        /// </summary>
+        public static string ReplyFailText(string strCommand, int nReplyBytes, string strReplyError, int nTimeoutMs)
+        {
+            if (nReplyBytes <= 0)
+            {
+                return String.Format("PCS {0} 명령 응답 없음 ({1} ms)", strCommand, nTimeoutMs);
+            }
+
+            return String.Format("PCS {0} 명령 응답 오류 : {1} (수신 {2}바이트, {3} ms)", strCommand,
+                String.IsNullOrEmpty(strReplyError) ? "응답 길이 부족" : strReplyError, nReplyBytes, nTimeoutMs);
         }
 
         private static string commandName(int nCommandType)
@@ -63,6 +112,7 @@ namespace EssPcsServer
             if (nCommandType == clsConstant.ESSPCS_DEVICE_INV_STOP) return "정지";
             if (nCommandType == clsConstant.ESSPCS_DEVICE_INV_PARAMETER) return "파라미터";
             if (nCommandType == clsConstant.ESSPCS_DEVICE_FAULT_CLEAR) return "고장 해제";
+            if (nCommandType == clsConstant.ESSPCS_DEVICE_WARN_CLEAR) return "경고 해제";
             return nCommandType.ToString();
         }
 
@@ -70,6 +120,100 @@ namespace EssPcsServer
         int m_nManualTriggerTick = Environment.TickCount;
         public bool m_bWaitInsFile = false;
         public bool m_bWaitPhaFile = false;
+        /// <summary>쓰기 명령(FC 0x06·0x10) 정상 응답 길이: 국번 1 + 기능 1 + 주소 2 + 값/개수 2 + CRC 2</summary>
+        public const int WRITE_REPLY_LENGTH = 8;
+
+        /// <summary>buf[nOffset..nOffset+nLen) 의 끝 2바이트가 Modbus CRC 와 맞는지</summary>
+        public static bool CrcOk(byte[] buf, int nOffset, int nLen)
+        {
+            if (nLen < 4 || nOffset + nLen > buf.Length)
+            {
+                return false;
+            }
+
+            byte[] tmp = new byte[nLen];
+            Array.Copy(buf, nOffset, tmp, 0, nLen);
+            UInt16 calc = clsCrc16.crc16_Bigendian(tmp, nLen - 2);
+            UInt16 crc = (UInt16)(tmp[nLen - 2] * 0x100 + tmp[nLen - 1]);
+            return calc == crc;
+        }
+
+        /// <summary>
+        /// 누적 버퍼에서 이번 요청의 응답 프레임을 찾는다. 찾으면 프레임 길이(정상 nExpected, 예외 응답 5)와 시작 위치를,
+        /// 아직 없으면 0 을 돌려준다. 앞 요청의 늦은 응답·잡음이 앞에 붙어 있어도 건너뛴다.
+        /// </summary>
+        public static int FindReplyFrame(byte[] buf, int nCount, byte bAddr, byte bFunc, int nExpected, out int nOffset)
+        {
+            nOffset = 0;
+
+            for (int i = 0; i + 5 <= nCount; i++)
+            {
+                if (buf[i] != bAddr)
+                {
+                    continue;
+                }
+
+                if (buf[i + 1] == (byte)(bFunc | 0x80) && CrcOk(buf, i, 5))
+                {
+                    nOffset = i;
+                    return 5;
+                }
+
+                if (buf[i + 1] == bFunc && i + nExpected <= nCount && CrcOk(buf, i, nExpected))
+                {
+                    nOffset = i;
+                    return nExpected;
+                }
+            }
+
+            return 0;
+        }
+
+        /// <summary>
+        /// 응답 대기 시간이 지났을 때 받은 바이트로 실패 사유를 만든다. 아무것도 못 받았으면 null.
+        /// </summary>
+        public static string DescribeUnmatched(byte[] buf, int nCount, byte bAddr, byte bFunc)
+        {
+            if (nCount <= 0)
+            {
+                return null;
+            }
+
+            bool bOther = false;
+            bool bOurs = false;
+
+            for (int i = 0; i + 5 <= nCount; i++)
+            {
+                if (buf[i] != bAddr)
+                {
+                    continue;
+                }
+
+                byte f = buf[i + 1];
+
+                if (f == bFunc || f == (byte)(bFunc | 0x80))
+                {
+                    bOurs = true;
+                    continue;
+                }
+
+                //  다른 요청(읽기 0x03·0x04, 쓰기 0x06·0x10)의 온전한 응답인지
+                int nLen = (f == 0x03 || f == 0x04) ? buf[i + 2] + 5 : ((f == 0x06 || f == 0x10) ? 8 : 0);
+
+                if (nLen > 0 && i + nLen <= nCount && CrcOk(buf, i, nLen))
+                {
+                    bOther = true;
+                }
+            }
+
+            if (bOurs)
+            {
+                return "CRC 오류 또는 응답 길이 부족";
+            }
+
+            return bOther ? "앞 요청의 늦은 응답만 수신" : "알 수 없는 바이트만 수신";
+        }
+
         public int m_nExpectedLength = 0;
         public int m_nExpectedCount = 0;
         public byte[] m_bExpectedBuffer = new byte[clsConstant.CDFR_ETHERNET_DATA_LENGTH];
@@ -327,6 +471,8 @@ namespace EssPcsServer
 
                                 if (m_nSendLength > 0)
                                 {
+                                    m_nReplyBytes = 0;
+                                    m_strReplyError = null;
                                     Send(m_byteSend, m_nSendLength);
                                     m_swReply.Restart();
                                     m_swTrendData.Restart();
@@ -502,21 +648,38 @@ namespace EssPcsServer
                     
                     if (recv > 0)
                     {
+                        m_nReplyBytes += recv;
+
                         if (m_nExpectedLength > 0)
                         {
-                            Array.Copy(m_byteReceive, 0, m_bExpectedBuffer, m_nExpectedCount, recv);
+                            //  누적 버퍼를 넘지 않게 자른다
+                            int nCopy = Math.Min(recv, m_bExpectedBuffer.Length - m_nExpectedCount);
 
-                            m_nExpectedCount += recv;
+                            Array.Copy(m_byteReceive, 0, m_bExpectedBuffer, m_nExpectedCount, nCopy);
 
-                            if (m_nExpectedCount < m_nExpectedLength)
+                            m_nExpectedCount += nCopy;
+
+                            //  앞 요청의 늦은 응답이 앞에 붙어 있을 수 있으므로, 이번 요청의 응답 프레임(국번·기능 코드·CRC 일치)을 찾는다
+                            int nOffset;
+                            int nDone = FindReplyFrame(m_bExpectedBuffer, m_nExpectedCount, (byte)m_clsSettingInfo.nDeviceAddr,
+                                m_clsModbus.g_bSendBuffer[1], m_nExpectedLength, out nOffset);
+
+                            if (nDone == 0)
                             {
+                                //  버퍼가 거의 찼으면 오래된 앞부분을 버린다(마지막 300 바이트만 남김)
+                                if (m_nExpectedCount > m_bExpectedBuffer.Length - 300)
+                                {
+                                    Array.Copy(m_bExpectedBuffer, m_nExpectedCount - 300, m_bExpectedBuffer, 0, 300);
+                                    m_nExpectedCount = 300;
+                                }
+
                                 return;
                             }
 
-                            recv = m_nExpectedLength;
+                            recv = nDone;
                             m_nExpectedLength = 0;
                             m_nExpectedCount = 0;
-                            Array.Copy(m_bExpectedBuffer, 0, m_byteReceive, 0, recv);
+                            Array.Copy(m_bExpectedBuffer, nOffset, m_byteReceive, 0, recv);
                         }
 
                         m_bProcessReceive = true;

@@ -415,7 +415,7 @@ namespace EssPcsServer
 
             //  S1~S6 은 각자 자기 시간에 실행한다
             //  S1
-            applyPvLimits(clsEmsPlanner.PvLimits(set.PvCurtailment, dtNow), m_bPvLimitedS1, m_fPvSentS1);
+            applyPvLimits(clsEmsPlanner.PvLimits(set.PvCurtailment, dtNow), m_bPvLimitedS1, m_fPvSentS1, set.PvCurtailment);
             if (clsEmsPlanner.InWindow(set.PvCurtailment, dtNow)) mode = enEmsMode.S1;
 
             //  S2
@@ -437,7 +437,7 @@ namespace EssPcsServer
             }
 
             //  S4
-            applyPvLimits(clsEmsPlanner.PvLimits(set.S4PvCurtailment, dtNow), m_bPvLimitedS4, m_fPvSentS4);
+            applyPvLimits(clsEmsPlanner.PvLimits(set.S4PvCurtailment, dtNow), m_bPvLimitedS4, m_fPvSentS4, set.S4PvCurtailment);
             if (clsEmsPlanner.InWindow(set.S4PvCurtailment, dtNow)) mode = enEmsMode.S4;
 
             //  S5
@@ -456,10 +456,20 @@ namespace EssPcsServer
                 bEssScenario = true;
             }
 
-            //  ESS 시나리오가 실행 중이 아니면 ESS 는 일반운영(S1·S4 시간에도)
-            if (!bEssScenario)
+            //  ESS 시나리오가 실행 중이 아니면 ESS 는 일반운영(S1·S4 시간에도).
+            //  EMS RUN 은 시나리오 운영에도 쓰이므로, 일반운영은 [일반운영 동작] 이 선택됐을 때만 한다.
+            if (bEssScenario)
             {
+                m_bEssIdleStopDone = false;
+            }
+            else if (chkEssGeneralRun.Checked)
+            {
+                m_bEssIdleStopDone = false;
                 runEms_General();
+            }
+            else
+            {
+                stopEssWhenNoControl();
             }
 
             //  운영모드 콤보 표시: 실행 중인 시나리오

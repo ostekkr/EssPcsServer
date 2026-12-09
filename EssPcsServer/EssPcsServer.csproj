@@ -203,6 +203,10 @@
     <Compile Include="frmMain.OperationFile.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="frmMain.BmsStatus.cs">
+      <DependentUpon>frmMain.cs</DependentUpon>
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="frmMain.TaskbarIcon.cs">
       <SubType>Form</SubType>
     </Compile>

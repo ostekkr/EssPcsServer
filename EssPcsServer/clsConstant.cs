@@ -53,10 +53,12 @@ namespace EssPcsServer
         public const int ESSPCS_CMD_RELAY = 21;
         public const int ESSPCS_CMD_FAULT_LOC = 22;
 
-        public const int ESSBMS_CMD_RESET = 3;
-        public const int ESSBMS_CMD_DCLINK_ON = 4;
-        public const int ESSBMS_CMD_DCLINK_OFF = 5;
-        public const int ESSBMS_CMD_WATCHDOG = 12;
+        //  BMS 서버(EssBmsServerTcp)의 서버 전용 명령 번호(100 번대)와 맞춘다.
+        //  예전 번호 3·4·5·12 는 BMS 서버에서 시각 설정·주기 설정·시각 읽기·캘리브레이션 정지로 해석된다.
+        public const int ESSBMS_CMD_RESET = 100;
+        public const int ESSBMS_CMD_DCLINK_ON = 101;
+        public const int ESSBMS_CMD_DCLINK_OFF = 102;
+        public const int ESSBMS_CMD_WATCHDOG = 103;
 
         public static readonly int MODBUS_MODE_NONE = -1;
         public static readonly int MODBUS_MODE_NORMAL = 0;

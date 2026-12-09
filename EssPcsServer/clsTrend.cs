@@ -141,8 +141,9 @@ namespace EssPcsServer
             s.fBatteryPower = getInt16Value(s.bTrendData, nIndex) * 0.1f;
             nIndex += 2;
 
-            //  011: 주파수
-            s.fGRID_Frequency = getInt16Value(s.bTrendData, nIndex) * 0.001f;
+            //  011: 주파수. 규격서는 0.001 Hz 이지만 Int16 으로는 60 Hz(60000)를 담을 수 없고,
+            //  실제 PCS 는 0.1 Hz 단위(60.0 Hz = 600)로 보낸다(2026-12-02 현장 확인).
+            s.fGRID_Frequency = getInt16Value(s.bTrendData, nIndex) * 0.1f;
             nIndex += 2;
 
             //  012: 역률

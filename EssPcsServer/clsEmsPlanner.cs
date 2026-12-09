@@ -246,6 +246,13 @@ namespace EssPcsServer
                 return d;
             }
 
+            //  충·방전 전력 offset(kW): 출력 기준(FIXED·PV)으로 구한 전력에 더한다. 예) PV 기준 충전 + 3 → PV 발전량 + 3 kW 충전
+            //  충전은 태양광 발전량이 0 보다 클 때만 더한다(발전이 없으면 offset 만큼 충전하지 않는다). 방전은 항상 더한다.
+            if (seg.PowerOffsetKw.HasValue && ((seg.Mode != "CHARGE") || (fPvGenKw > 0)))
+            {
+                fPower += seg.PowerOffsetKw.Value;
+            }
+
             if (fPcsRatingKw > 0 && fPower > fPcsRatingKw)
             {
                 fPower = fPcsRatingKw;

@@ -83,6 +83,8 @@ namespace EssPcsServer
 
                 m_udpClient.Send(bTx, bTx.Length, strIp, 50001);
 
+                //  운전·정지 뒤에도 RTU 가 멈추고 인버터가 재기동하므로 출력 제한 명령은 최소 간격·회복 대기를 지킨다
+                markPcsSent(i);
                 m_swPcs[i].Restart();
             }
         }
@@ -106,6 +108,8 @@ namespace EssPcsServer
 
                 m_udpClient.Send(bTx, bTx.Length, strIp, 50001);
 
+                //  운전·정지 뒤에도 RTU 가 멈추고 인버터가 재기동하므로 출력 제한 명령은 최소 간격·회복 대기를 지킨다
+                markPcsSent(i);
                 m_swPcs[i].Restart();
             }
         }

@@ -103,6 +103,8 @@
             this.numEssDischargeOutputLimit = new C1.Win.Ribbon.RibbonNumericBox();
             this.groupEssGenParameter = new C1.Win.Ribbon.RibbonGroup();
             this.chkEssGen = new C1.Win.Ribbon.RibbonCheckBox();
+            this.groupEssGeneralRun = new C1.Win.Ribbon.RibbonGroup();
+            this.chkEssGeneralRun = new C1.Win.Ribbon.RibbonCheckBox();
             this.ribbonSeparator13 = new C1.Win.Ribbon.RibbonSeparator();
             this.numEssGenOutPower = new C1.Win.Ribbon.RibbonNumericBox();
             this.numEssGenOutPercent = new C1.Win.Ribbon.RibbonNumericBox();
@@ -646,6 +648,7 @@
             // 
             // tabGeneralControl
             // 
+            this.tabGeneralControl.Groups.Add(this.groupEssGeneralRun);
             this.tabGeneralControl.Groups.Add(this.groupEssChargeTime);
             this.tabGeneralControl.Groups.Add(this.groupEssChargeParametr);
             this.tabGeneralControl.Groups.Add(this.groupEssDischargeTime);
@@ -654,7 +657,19 @@
             this.tabGeneralControl.Name = "tabGeneralControl";
             this.tabGeneralControl.TabIndex = 24;
             this.tabGeneralControl.Text = "일반운영";
-            // 
+            //
+            // groupEssGeneralRun
+            //
+            this.groupEssGeneralRun.Items.Add(this.chkEssGeneralRun);
+            this.groupEssGeneralRun.Name = "groupEssGeneralRun";
+            this.groupEssGeneralRun.Text = "동작";
+            //
+            // chkEssGeneralRun
+            //
+            this.chkEssGeneralRun.Name = "chkEssGeneralRun";
+            this.chkEssGeneralRun.Text = "일반운영 동작";
+            this.chkEssGeneralRun.CheckedChanged += new System.EventHandler(this.chkEssGeneralRun_CheckedChanged);
+            //
             // groupEssChargeTime
             // 
             this.groupEssChargeTime.Items.Add(this.numEssChargeStartTimeHour);
@@ -958,6 +973,11 @@
             0,
             0,
             0});
+            this.numPcsPeriod1.Minimum = new decimal(new int[] {
+            60,
+            0,
+            0,
+            0});
             this.numPcsPeriod1.Name = "numPcsPeriod1";
             this.numPcsPeriod1.TabIndex = 46;
             this.numPcsPeriod1.TextAlign = System.Windows.Forms.HorizontalAlignment.Center;
@@ -1030,6 +1050,11 @@
             0,
             0,
             0});
+            this.numPcsPeriod2.Minimum = new decimal(new int[] {
+            60,
+            0,
+            0,
+            0});
             this.numPcsPeriod2.Name = "numPcsPeriod2";
             this.numPcsPeriod2.TabIndex = 47;
             this.numPcsPeriod2.TextAlign = System.Windows.Forms.HorizontalAlignment.Center;
@@ -1099,6 +1124,11 @@
             this.numPcsPeriod3.LabelWidth = 90;
             this.numPcsPeriod3.Maximum = new decimal(new int[] {
             9999,
+            0,
+            0,
+            0});
+            this.numPcsPeriod3.Minimum = new decimal(new int[] {
+            60,
             0,
             0,
             0});
@@ -1719,6 +1749,8 @@
         private C1.Win.Ribbon.RibbonLabel txtEmsRun;
         private C1.Win.Ribbon.RibbonGroup groupEssGenParameter;
         private C1.Win.Ribbon.RibbonCheckBox chkEssGen;
+        private C1.Win.Ribbon.RibbonGroup groupEssGeneralRun;
+        private C1.Win.Ribbon.RibbonCheckBox chkEssGeneralRun;
         private C1.Win.Ribbon.RibbonSeparator ribbonSeparator13;
         private C1.Win.Ribbon.RibbonNumericBox numEssGenOutPower;
         private C1.Win.Ribbon.RibbonNumericBox numEssGenOutPercent;

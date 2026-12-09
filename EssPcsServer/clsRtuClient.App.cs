@@ -14,6 +14,18 @@ namespace EssPcsServer
         public int m_nMinProgressBar = 0;
         public int m_nMaxProgressBar = 0;
         public bool m_bUpdateSetting = false;
+
+        /// <summary>PCS 트렌드(상태 값)를 실제로 받아 해석한 시각. 한 번도 못 받았으면 MinValue(m_TrendInfo.dtTime 은 생성 시각으로 초기화돼 있어 판단에 못 쓴다).</summary>
+        public DateTime m_dtTrendReceived = DateTime.MinValue;
+
+        /// <summary>DC LINK OFF 이면 화면 타이머가 true 로 둔다. true 면 출력 제어 명령(OUTPUT_SET)을 PCS 로 보내지 않는다.</summary>
+        public volatile bool m_bBlockOutput = false;
+
+        /// <summary>막힌 뒤 첫 명령에서 한 번만 기록한다(m_bBlockOutput 이 false 가 되면 다시 기록할 수 있게 지운다)</summary>
+        public volatile bool m_bBlockOutputLogged = false;
+
+        /// <summary>막은 까닭(기록용)</summary>
+        public volatile string m_strBlockOutputReason = "";
         public int m_nInsIndex = -1;
         public int m_nInsNum = -1;
         public clsWaveFormInfo m_waveFormInfo;
@@ -126,6 +138,21 @@ namespace EssPcsServer
                 }
                 else if (msg.msgType == clsConstant.ESSPCS_CMD_OUTPUT_SET)
                 {
+                    if (m_bBlockOutput)
+                    {
+                        //  DC LINK OFF : 출력 제어 명령은 PCS 로 보내지 않고 큐에서 버린다.
+                        //  (호출한 쪽은 m_nSendLength > 0 일 때만 꺼내므로 여기서 꺼내고 길이를 0 으로 둔다)
+                        CommandQueue.DequeueFirst();
+                        m_nSendLength = 0;
+
+                        if (!m_bBlockOutputLogged)
+                        {
+                            m_bBlockOutputLogged = true;
+                            addStatusMessage("DC LINK OFF : PCS 출력 제어 명령 송신 안 함 (" + m_strBlockOutputReason + ")");
+                        }
+                        return;
+                    }
+
                     sendEssPcsOutput(msg);
                     msg.msgCommand = m_nCommandType;
                 }
@@ -208,6 +235,7 @@ namespace EssPcsServer
                     if (m_nModbusMapIndex == (m_AddrInfoList.Count - 1))
                     {
                         m_clsTrend.ParseTrendInfo(m_TrendInfo);
+                        m_dtTrendReceived = DateTime.Now;
 
                         TimeSpan ts = m_TrendInfo.dtTime - m_clsTrend.m_dtSave;
 
